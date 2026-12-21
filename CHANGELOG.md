@@ -14,8 +14,12 @@
 - The library loads clips faster.
 - The performance page puts recording stats in one view.
 - **deps:** Bump actions/setup-node (84e3e57)
+- Coalesce cursor move redraws (5d9f6a7)
+- Avoid full repaints during edits (f22c2b1)
+- Keep direct video in all modes (bf95c1b)
 
 ### Fixed
 
 - Fixed stalls during playback and problems converting imported clips.
 - Backtrack now quits cleanly when Windows closes its tray window.
+- Keep single-tag log range as array (be530d4)
