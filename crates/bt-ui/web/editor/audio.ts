@@ -32,7 +32,7 @@ export function audioPanel(ed: EditorHost): { root: HTMLDivElement; render: () =
                 pr.fade_in = value;
               },
               "fade-in",
-              { panel: false }
+              { panel: false, timeline: false }
             ),
         }),
         slider("Fade out", project.fade_out, {
@@ -46,7 +46,7 @@ export function audioPanel(ed: EditorHost): { root: HTMLDivElement; render: () =
                 pr.fade_out = value;
               },
               "fade-out",
-              { panel: false }
+              { panel: false, timeline: false }
             ),
         })
       )
@@ -113,7 +113,7 @@ export function audioPanel(ed: EditorHost): { root: HTMLDivElement; render: () =
               if (track) track.volume = value / 100;
             },
             `vol-${index}`,
-            { panel: false }
+            { panel: false, timeline: false }
           ),
       });
       root.append(

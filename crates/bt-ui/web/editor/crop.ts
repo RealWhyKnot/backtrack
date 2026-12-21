@@ -100,17 +100,21 @@ export function dragRect(start: Rect, handle: Handle, dx: number, dy: number, lo
 }
 
 export function drawRectOverlay(ctx: CanvasRenderingContext2D, box: Rect, rect: Rect, opts: OverlayOptions = {}): void {
-  const posX = box.x + rect.x * box.w;
-  const posY = box.y + rect.y * box.h;
-  const width = rect.w * box.w;
-  const hgt = rect.h * box.h;
+  const posX = Math.round(box.x + rect.x * box.w);
+  const posY = Math.round(box.y + rect.y * box.h);
+  const right = Math.round(box.x + (rect.x + rect.w) * box.w);
+  const bottom = Math.round(box.y + (rect.y + rect.h) * box.h);
+  const width = Math.max(0, right - posX);
+  const hgt = Math.max(0, bottom - posY);
   const dpr = opts.dpr ?? 1;
   ctx.save();
   ctx.fillStyle = "rgba(5, 6, 8, 0.62)";
-  ctx.beginPath();
-  ctx.rect(box.x, box.y, box.w, box.h);
-  ctx.rect(posX, posY, width, hgt);
-  ctx.fill("evenodd");
+  const boxRight = box.x + box.w;
+  const boxBottom = box.y + box.h;
+  if (posY > box.y) ctx.fillRect(box.x, box.y, box.w, posY - box.y);
+  if (bottom < boxBottom) ctx.fillRect(box.x, bottom, box.w, boxBottom - bottom);
+  if (posX > box.x && hgt > 0) ctx.fillRect(box.x, posY, posX - box.x, hgt);
+  if (right < boxRight && hgt > 0) ctx.fillRect(right, posY, boxRight - right, hgt);
   ctx.strokeStyle = opts.color ?? "#ffffff";
   ctx.lineWidth = 1.5 * dpr;
   ctx.strokeRect(posX, posY, width, hgt);
@@ -164,8 +168,18 @@ export function cropLock(project: Project, src: Size, isFree = false): number | 
   return (ratio[0] / ratio[1]) * (src.h / src.w);
 }
 
-export function cropPanel(ed: EditorHost): { root: HTMLDivElement; render: () => void } {
+export function cropPanel(ed: EditorHost): { root: HTMLDivElement; render: () => void; sync: () => void } {
   const root = elem("div", { class: "side-body crop-tools" });
+  let outSizeEl: HTMLElement | null = null;
+  let srcSizeEl: HTMLElement | null = null;
+
+  function sync(): void {
+    const project = ed.project;
+    const size = outputSize(project, ed.src);
+    const crop = project.crop ?? FULL;
+    if (outSizeEl) outSizeEl.textContent = `${size.w} × ${size.h}`;
+    if (srcSizeEl) srcSizeEl.textContent = project.crop ? ` · ${Math.round(crop.w * ed.src.w)} × ${Math.round(crop.h * ed.src.h)} of the source` : "";
+  }
   function current(): string {
     const project = ed.project;
     if (!project.crop) return ed.isCropFree ? "free" : "none";
@@ -240,6 +254,8 @@ export function cropPanel(ed: EditorHost): { root: HTMLDivElement; render: () =>
     const project = ed.project;
     const size = outputSize(project, ed.src);
     const crop = project.crop ?? FULL;
+    outSizeEl = elem("b", { class: "num" }, `${size.w} × ${size.h}`);
+    srcSizeEl = elem("span", { class: "num" }, project.crop ? ` · ${Math.round(crop.w * ed.src.w)} × ${Math.round(crop.h * ed.src.h)} of the source` : "");
     append(root, [
       elem("div", { class: "prop" }, elem("div", { class: "tool-heading" }, icon("crop"), elem("h3", { id: "crop-shape" }, "Shape")), shapeButtons()),
       elem(
@@ -263,13 +279,7 @@ export function cropPanel(ed: EditorHost): { root: HTMLDivElement; render: () =>
           iconButton("flipY", "Flip vertically", { "aria-pressed": String(project.flip_y), onclick: () => transform("vertical") })
         )
       ),
-      elem(
-        "div",
-        { class: "out-summary" },
-        "Output ",
-        elem("b", { class: "num" }, `${size.w} × ${size.h}`),
-        project.crop ? elem("span", { class: "num" }, ` · ${Math.round(crop.w * ed.src.w)} × ${Math.round(crop.h * ed.src.h)} of the source`) : null
-      ),
+      elem("div", { class: "out-summary" }, "Output ", outSizeEl, srcSizeEl),
       project.crop
         ? elem(
             "div",
@@ -301,5 +311,5 @@ export function cropPanel(ed: EditorHost): { root: HTMLDivElement; render: () =>
     ]);
   }
 
-  return { root, render };
+  return { root, render, sync };
 }

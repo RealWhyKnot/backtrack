@@ -62,7 +62,7 @@ function drawRuler({ ctx, scene, lanes, width, height, d: delta }: Pane): void {
   }
 }
 
-function drawSegments({ ctx, scene, p: project, sel, lanes, width, d: delta }: Pane): void {
+function drawSegmentBorders({ ctx, scene, p: project, sel, lanes, width, d: delta }: Pane): void {
   const [mt, mb] = lanes.main;
   const mh = mb - mt;
   const ratio = 4 * delta;
@@ -70,9 +70,7 @@ function drawSegments({ ctx, scene, p: project, sel, lanes, width, d: delta }: P
     const x0 = scene.xAt(seg.start);
     const x1 = scene.xAt(seg.end);
     if (x1 < 0 || x0 > width) continue;
-    ctx.fillStyle = scene.colors.seg;
     roundRect(ctx, x0 + delta, mt, Math.max(1, x1 - x0 - 2 * delta), mh, ratio);
-    ctx.fill();
     const isSelected = sel?.kind === "segment" && Math.abs(sel.start - seg.start) < EPS && Math.abs(sel.end - seg.end) < EPS;
     ctx.strokeStyle = isSelected ? scene.colors.segSel : scene.colors.segLine;
     ctx.lineWidth = isSelected ? 2 * delta : delta;
@@ -287,7 +285,34 @@ function drawTextLane({ ctx, scene, p: project, sel, lanes, width, d: delta }: P
   }
 }
 
-export function drawBase(scene: Scene, base: HTMLCanvasElement, project: Project): void {
+export function drawBackdrop(scene: Scene, backdrop: HTMLCanvasElement, project: Project): void {
+  const ctx = backdrop.getContext("2d");
+  if (!ctx) throw new Error("The timeline backdrop has no 2d context");
+  const pane: Pane = {
+    ctx,
+    scene,
+    p: project,
+    sel: null,
+    lanes: lanesFor(scene.canvas.height, scene.dpr),
+    width: backdrop.width,
+    height: backdrop.height,
+    d: scene.dpr,
+  };
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  drawRuler(pane);
+  for (const [top, bottom] of [pane.lanes.zoom, pane.lanes.text]) {
+    ctx.fillStyle = scene.colors.lane;
+    ctx.fillRect(0, top, pane.width, bottom - top);
+    ctx.fillStyle = scene.colors.laneLine;
+    ctx.fillRect(0, top, pane.width, pane.d);
+  }
+  const [mt, mb] = pane.lanes.main;
+  ctx.fillStyle = scene.colors.seg;
+  ctx.fillRect(0, mt, pane.width, mb - mt);
+  drawWave(pane);
+}
+
+export function drawBase(scene: Scene, base: HTMLCanvasElement, backdrop: HTMLCanvasElement, project: Project): void {
   const ctx = base.getContext("2d");
   if (!ctx) throw new Error("The timeline canvas has no 2d context");
   const pane: Pane = {
@@ -301,15 +326,8 @@ export function drawBase(scene: Scene, base: HTMLCanvasElement, project: Project
     d: scene.dpr,
   };
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  drawRuler(pane);
-  for (const [top, bottom] of [pane.lanes.zoom, pane.lanes.text]) {
-    ctx.fillStyle = scene.colors.lane;
-    ctx.fillRect(0, top, pane.width, bottom - top);
-    ctx.fillStyle = scene.colors.laneLine;
-    ctx.fillRect(0, top, pane.width, pane.d);
-  }
-  drawSegments(pane);
-  drawWave(pane);
+  ctx.drawImage(backdrop, 0, 0);
+  drawSegmentBorders(pane);
   drawOutside(pane);
   drawCuts(pane);
   drawSplits(pane);

@@ -151,13 +151,17 @@ export function zoomPanel(ed: EditorHost): { root: HTMLDivElement; render: () =>
     return ed.project.zoom.find((key) => Math.abs(key.t - start.t) < EPS) ?? null;
   }
 
-  function change(key: ZoomKey, fn: (key: ZoomKey) => void, coalesce?: string): void {
+  function change(key: ZoomKey, fn: (key: ZoomKey) => void, coalesce?: string, isLive = false): void {
     const t0 = key.t;
-    ed.edit((project) => {
-      const key = project.zoom.find((key) => Math.abs(key.t - t0) < EPS);
-      if (key) fn(key);
-      sortKeys(project.zoom);
-    }, coalesce);
+    ed.edit(
+      (project) => {
+        const key = project.zoom.find((key) => Math.abs(key.t - t0) < EPS);
+        if (key) fn(key);
+        sortKeys(project.zoom);
+      },
+      coalesce,
+      isLive ? { panel: false, timeline: false } : {}
+    );
   }
 
   function render(): void {
@@ -178,8 +182,11 @@ export function zoomPanel(ed: EditorHost): { root: HTMLDivElement; render: () =>
       if (picker) root.append(picker);
     }
     const list = elem("div", { class: "list", role: "listbox", "aria-label": "Zoom points" });
+    let selWhen: HTMLSpanElement | null = null;
     project.zoom.forEach((key, index) => {
       const isOn = sel !== null && Math.abs(sel.t - key.t) < EPS;
+      const whenEl = elem("span", { class: "when" }, `${Math.round(100 / key.rect.w)} % · ${fmtTime(key.t, 2)}`);
+      if (isOn) selWhen = whenEl;
       list.append(
         elem(
           "div",
@@ -200,7 +207,7 @@ export function zoomPanel(ed: EditorHost): { root: HTMLDivElement; render: () =>
             },
           },
           elem("span", { class: "name" }, `Point ${index + 1}`),
-          elem("span", { class: "when" }, `${Math.round(100 / key.rect.w)} % · ${fmtTime(key.t, 2)}`)
+          whenEl
         )
       );
     });
@@ -212,14 +219,17 @@ export function zoomPanel(ed: EditorHost): { root: HTMLDivElement; render: () =>
       max: 500,
       step: 5,
       fmt: (value) => `${value} %`,
-      onInput: (value) =>
+      onInput: (value) => {
         change(
           sel,
           (key) => {
             key.rect = scaledRect(key.rect, value / 100);
           },
-          `zoom-level-${sel.t}`
-        ),
+          `zoom-level-${sel.t}`,
+          true
+        );
+        if (selWhen) selWhen.textContent = `${value} % · ${fmtTime(sel.t, 2)}`;
+      },
     });
     const easeSelect = select(
       EASES,

@@ -71,13 +71,34 @@ function selectedPart(ed: EditorHost): HTMLElement | null {
   return null;
 }
 
-export function trimPanel(ed: EditorHost): { root: HTMLDivElement; render: () => void } {
+export function trimPanel(ed: EditorHost): { root: HTMLDivElement; render: () => void; sync: () => void } {
   const root = elem("div", { class: "side-body trim-tools" });
+  let lengthEl: HTMLElement | null = null;
+  let startInput: HTMLInputElement | null = null;
+  let endInput: HTMLInputElement | null = null;
+
+  function sync(): void {
+    const project = ed.project;
+    if (lengthEl) lengthEl.textContent = fmtTime(outputDuration(project), 2);
+    if (startInput && document.activeElement !== startInput) startInput.value = fmtTime(project.trim.start);
+    if (endInput && document.activeElement !== endInput) endInput.value = fmtTime(project.trim.end);
+  }
 
   function render(): void {
     clear(root);
     const project = ed.project;
     const min = Math.max(0.1, ed.frame() * 3);
+    lengthEl = elem("b", { class: "num" }, fmtTime(outputDuration(project), 2));
+    startInput = timeInput("Start", project.trim.start, (value) =>
+      ed.edit((pr) => {
+        pr.trim.start = clamp(value, 0, pr.trim.end - min);
+      })
+    );
+    endInput = timeInput("End", project.trim.end, (value) =>
+      ed.edit((pr) => {
+        pr.trim.end = clamp(value, pr.trim.start + min, ed.duration);
+      })
+    );
     root.append(
       elem(
         "div",
@@ -89,7 +110,7 @@ export function trimPanel(ed: EditorHost): { root: HTMLDivElement; render: () =>
           "span",
           { class: "out-summary" },
           "Clip length ",
-          elem("b", { class: "num" }, fmtTime(outputDuration(project), 2)),
+          lengthEl,
           project.cuts.length
             ? elem("span", { class: "cut-count" }, project.cuts.length === 1 ? "1 part cut out" : `${project.cuts.length} parts cut out`)
             : null
@@ -105,11 +126,7 @@ export function trimPanel(ed: EditorHost): { root: HTMLDivElement; render: () =>
           elem(
             "div",
             { class: "row" },
-            timeInput("Start", project.trim.start, (value) =>
-              ed.edit((pr) => {
-                pr.trim.start = clamp(value, 0, pr.trim.end - min);
-              })
-            ),
+            startInput,
             iconButton("markIn", "Set the start at the playhead (I)", {
               onclick: () =>
                 ed.edit((pr) => {
@@ -125,11 +142,7 @@ export function trimPanel(ed: EditorHost): { root: HTMLDivElement; render: () =>
           elem(
             "div",
             { class: "row" },
-            timeInput("End", project.trim.end, (value) =>
-              ed.edit((pr) => {
-                pr.trim.end = clamp(value, pr.trim.start + min, ed.duration);
-              })
-            ),
+            endInput,
             iconButton("markOut", "Set the end at the playhead (O)", {
               onclick: () =>
                 ed.edit((pr) => {
@@ -216,5 +229,5 @@ export function trimPanel(ed: EditorHost): { root: HTMLDivElement; render: () =>
     }
   }
 
-  return { root, render };
+  return { root, render, sync };
 }

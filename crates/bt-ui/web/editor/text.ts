@@ -98,15 +98,17 @@ export function measureText(ctx: TextContext, layer: TextLayer, frameW: number, 
   return { x: left - pad, y: top - pad, w: width + pad * 2, h: height + pad * 2 };
 }
 
-export function drawText(ctx: TextContext, layer: TextLayer, frameW: number, frameH: number, alpha = 1): void {
-  if (!layer.text || alpha <= 0) return;
-  const { css, px } = fontString(layer, frameH);
-  const lines = textLines(ctx, layer, frameW, frameH);
+type TextBitmap = {
+  canvas: HTMLCanvasElement;
+  offsetX: number;
+  offsetY: number;
+};
+
+const TEXT_CACHE_KEEP = 24;
+const textBitmaps = new Map<string, TextBitmap>();
+
+function drawLinesRaw(ctx: TextContext, layer: TextLayer, lines: readonly string[], css: string, px: number, posX: number, top: number): void {
   const lineH = px * LINE;
-  const top = layer.y * frameH - (lines.length * lineH) / 2;
-  const posX = layer.x * frameW;
-  ctx.save();
-  ctx.globalAlpha = alpha;
   ctx.font = css;
   ctx.textAlign = layer.align === "left" ? "left" : layer.align === "right" ? "right" : "center";
   ctx.textBaseline = "middle";
@@ -139,6 +141,65 @@ export function drawText(ctx: TextContext, layer: TextLayer, frameW: number, fra
     ctx.fillStyle = layer.color;
     ctx.fillText(line, posX, posY);
   });
+}
+
+function cachedTextBitmap(measureCtx: TextContext, layer: TextLayer, lines: readonly string[], css: string, px: number): TextBitmap | null {
+  if (typeof document === "undefined") return null;
+  const key = `${css}|${layer.align}|${layer.color}|${layer.outline}|${layer.outline_color}|${layer.shadow ? 1 : 0}|${lines.join("\n")}`;
+  const hit = textBitmaps.get(key);
+  if (hit) {
+    textBitmaps.delete(key);
+    textBitmaps.set(key, hit);
+    return hit;
+  }
+  measureCtx.save();
+  measureCtx.font = css;
+  let maxW = 0;
+  for (const line of lines) maxW = Math.max(maxW, measureCtx.measureText(line).width);
+  measureCtx.restore();
+  const lineH = px * LINE;
+  const textH = lines.length * lineH;
+  const outline = Math.max(0, layer.outline) * px;
+  const blurPad = layer.shadow ? Math.ceil(px * 0.12 * 2 + px * 0.06) : 0;
+  const padX = Math.ceil(outline + px * 0.25 + blurPad);
+  const padY = Math.ceil(outline + px * 0.25 + blurPad);
+  const width = Math.ceil(maxW) + padX * 2;
+  const height = Math.ceil(textH) + padY * 2;
+  if (width <= 0 || height <= 0 || width > 4096 || height > 4096) return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  const anchorX = layer.align === "left" ? padX : layer.align === "right" ? width - padX : width / 2;
+  drawLinesRaw(ctx, layer, lines, css, px, anchorX, padY);
+  const entry: TextBitmap = { canvas, offsetX: -anchorX, offsetY: -(padY + textH / 2) };
+  if (textBitmaps.size >= TEXT_CACHE_KEEP) {
+    const oldest = textBitmaps.keys().next().value;
+    if (oldest !== undefined) textBitmaps.delete(oldest);
+  }
+  textBitmaps.set(key, entry);
+  return entry;
+}
+
+export function drawText(ctx: TextContext, layer: TextLayer, frameW: number, frameH: number, alpha = 1): void {
+  if (!layer.text || alpha <= 0) return;
+  const { css, px } = fontString(layer, frameH);
+  const lines = textLines(ctx, layer, frameW, frameH);
+  const posX = layer.x * frameW;
+  const posY = layer.y * frameH;
+  const bitmap = cachedTextBitmap(ctx, layer, lines, css, px);
+  if (bitmap) {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(bitmap.canvas, Math.round(posX + bitmap.offsetX), Math.round(posY + bitmap.offsetY));
+    ctx.restore();
+    return;
+  }
+  const top = posY - (lines.length * px * LINE) / 2;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  drawLinesRaw(ctx, layer, lines, css, px, posX, top);
   ctx.restore();
 }
 
@@ -227,6 +288,7 @@ function titlePicker(add: (style: TitleStyle) => void): HTMLElement {
 export function textPanel(ed: EditorHost): { root: HTMLDivElement; render: () => void; add: () => void } {
   const root = elem("div", { class: "side-body" });
   const names = new Map<string, HTMLSpanElement>();
+  let picker: HTMLElement | null = null;
 
   function add(style?: TitleStyle): void {
     const time = ed.time();
@@ -293,28 +355,35 @@ export function textPanel(ed: EditorHost): { root: HTMLDivElement; render: () =>
     }
     if (layers.length) root.append(list);
     if (sel) root.append(layerEditor(sel));
-    if (layers.length < LAYERS_MAX) root.append(titlePicker(add));
+    if (layers.length < LAYERS_MAX) {
+      picker ??= titlePicker(add);
+      root.append(picker);
+    }
   }
 
   function layerEditor(layer: TextLayer): HTMLDivElement {
     const id = layer.id;
-    const change = (fn: (layer: TextLayer) => void, key?: string): void =>
+    const change = (fn: (layer: TextLayer) => void, key?: string, isTimeline = false): void =>
       ed.edit(
         (project) => {
           const layer = project.texts.find((layer) => layer.id === id);
           if (layer) fn(layer);
         },
         key ? `text-${id}-${key}` : null,
-        { panel: false }
+        { panel: false, timeline: isTimeline }
       );
 
     const area = elem("textarea", { rows: "2", "aria-label": "Text", value: layer.text, spellcheck: "true", maxlength: String(TEXT_MAX) });
     area.value = layer.text;
     area.addEventListener("input", () => {
       if (area.value.length > TEXT_MAX) area.value = limitText(area.value);
-      change((layer) => {
-        layer.text = area.value;
-      }, "text");
+      change(
+        (layer) => {
+          layer.text = area.value;
+        },
+        "text",
+        true
+      );
       const name = names.get(id);
       if (name) {
         name.textContent = layerName(area.value);
@@ -371,19 +440,27 @@ export function textPanel(ed: EditorHost): { root: HTMLDivElement; render: () =>
           input.value = fmtTime(layer[which]);
           return;
         }
-        change((layer) => {
-          if (which === "start") layer.start = clamp(value, 0, layer.end - 0.1);
-          else layer.end = clamp(value, layer.start + 0.1, ed.duration);
-        });
+        change(
+          (layer) => {
+            if (which === "start") layer.start = clamp(value, 0, layer.end - 0.1);
+            else layer.end = clamp(value, layer.start + 0.1, ed.duration);
+          },
+          undefined,
+          true
+        );
       });
       const here = iconButton(which === "start" ? "markIn" : "markOut", `Set ${label.toLowerCase()} to the playhead`, {
         cls: "small",
         onclick: () => {
           const time = ed.time();
-          change((layer) => {
-            if (which === "start") layer.start = clamp(time, 0, layer.end - 0.1);
-            else layer.end = clamp(time, layer.start + 0.1, ed.duration);
-          });
+          change(
+            (layer) => {
+              if (which === "start") layer.start = clamp(time, 0, layer.end - 0.1);
+              else layer.end = clamp(time, layer.start + 0.1, ed.duration);
+            },
+            undefined,
+            true
+          );
         },
       });
       return elem("div", { class: "prop" }, elem("label", null, label), elem("div", { class: "row" }, input, here));

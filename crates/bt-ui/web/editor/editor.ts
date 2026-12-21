@@ -61,16 +61,11 @@ function editorPage(root: HTMLElement, path: string): PageHandle {
     time: () => player.time,
     frame: () => 1 / ((ed.info?.fps ?? 0) || 60),
     parseTime,
-    seek: (time) => {
-      player.seek(time);
-    },
-    pause: () => {
-      player.pause();
-    },
+    seek: (time) => player.seek(time),
+    seekLive: (time) => player.seekLive(time),
+    pause: () => player.pause(),
     togglePlay,
-    openPath: (path) => {
-      openInEditor(path);
-    },
+    openPath: (path) => openInEditor(path),
     edit,
     settle,
     select,
@@ -95,13 +90,7 @@ function editorPage(root: HTMLElement, path: string): PageHandle {
       player.showNote([
         elem("h2", null, "This video can't play here"),
         elem("p", null, isFfmpegMissing ? "Set up ffmpeg so Backtrack can make a copy that plays." : "The format isn't supported for preview."),
-        isFfmpegMissing
-          ? button("Set up ffmpeg", {
-              onclick: () => {
-                go("settings", { section: "editor" });
-              },
-            })
-          : null,
+        isFfmpegMissing ? button("Set up ffmpeg", { onclick: () => go("settings", { section: "editor" }) }) : null,
       ]);
     },
   };
@@ -121,7 +110,7 @@ function editorPage(root: HTMLElement, path: string): PageHandle {
     text: textPanel(host),
     subtitles: subtitlesPanel(host),
     audio: audioPanel(host),
-  } satisfies Record<TabId, { root: HTMLElement; render: () => void }>;
+  } satisfies Record<TabId, { root: HTMLElement; render: () => void; sync?: () => void }>;
   const pickedBy = new Map<TabId, string>();
   const tabButtons = TABS.map((tab) => ({
     id: tab.id,
@@ -132,9 +121,7 @@ function editorPage(root: HTMLElement, path: string): PageHandle {
         role: "tab",
         id: "tab-" + tab.id,
         "aria-controls": "side-panel",
-        onclick: () => {
-          setTab(tab.id);
-        },
+        onclick: () => setTab(tab.id),
       },
       icon(tab.icon),
       tab.label
@@ -152,8 +139,8 @@ function editorPage(root: HTMLElement, path: string): PageHandle {
   const { transport, playButton, timeEl, rateEl, lengthEl, loopButton, expandButton } = buildTransport(ed, {
     togglePlay,
     step,
-    markIn,
-    markOut,
+    markIn: () => markEdge("start"),
+    markOut: () => markEdge("end"),
     split,
     addMarker: () => {
       if (ed.project) addMarker(host);
@@ -161,44 +148,63 @@ function editorPage(root: HTMLElement, path: string): PageHandle {
     setExpanded: (isExpanded) => {
       player.setMode(isExpanded ? "output" : (TABS.find((tab) => tab.id === ed.tab)?.mode ?? "output"));
     },
-    zoomBy: (factor) => {
-      timeline.zoomBy(factor);
-    },
-    fit: () => {
-      timeline.fit();
-    },
+    zoomBy: (factor) => timeline.zoomBy(factor),
+    fit: () => timeline.fit(),
   });
 
-  const page = elem("div", { class: "editor" }, bar, main, transport, timeline.canvas);
+  const page = elem("div", { class: "editor" }, bar, main, transport, timeline.root);
   root.append(page);
   const positionEl = elem("b");
   let shownTime = "";
   timeEl.append(positionEl);
+  const lengthValue = elem("b");
+  let shownLength = "";
   player.layout();
 
   function edit(fn: (project: Project) => void, key: string | null = null, opts: EditOptions = {}): void {
     const project = ed.project;
     if (!project || !isAlive) return;
-    const before = JSON.stringify(project);
     const speed = project.speed;
     const aspect = player.aspect();
+    const before = ed.history.isGrouping(key) ? null : JSON.stringify(project);
     fn(project);
     if (aspect !== player.aspect()) player.layout();
     if (speed !== project.speed) player.syncSpeed();
-    if (JSON.stringify(project) === before) return;
-    ed.history.record(before, key);
+    if (before !== null) {
+      if (JSON.stringify(project) === before) return;
+      ed.history.record(before, key);
+    } else ed.history.touch(key);
     changed(opts);
   }
 
+  let pendingSync = 0;
+
+  function syncPanel(): void {
+    if (pendingSync) return;
+    pendingSync = requestAnimationFrame(() => {
+      pendingSync = 0;
+      if (!isAlive || !ed.project) return;
+      const panel = panels[ed.tab];
+      if ("sync" in panel) panel.sync();
+    });
+  }
+
   function changed(opts: EditOptions = {}): void {
-    timeline.refresh();
+    if (opts.timeline !== false) timeline.refresh();
     player.invalidate();
-    if (opts.panel === undefined || opts.panel === true || opts.panel === ed.tab) renderPanel();
+    if (opts.panel === "sync") syncPanel();
+    else if (opts.panel === undefined || opts.panel === true || opts.panel === ed.tab) {
+      cancelAnimationFrame(pendingSync);
+      pendingSync = 0;
+      renderPanel();
+    }
     updateBar();
     autosave();
   }
 
   function settle(): void {
+    cancelAnimationFrame(pendingSync);
+    pendingSync = 0;
     ed.history.lastKey = null;
     renderPanel();
   }
@@ -288,7 +294,12 @@ function editorPage(root: HTMLElement, path: string): PageHandle {
     undoButton.disabled = !ed.history.canUndo;
     redoButton.disabled = !ed.history.canRedo;
     if (ed.project) {
-      clear(lengthEl).append("Clip ", elem("b", null, fmtTime(outputDuration(ed.project), 2)));
+      const lengthText = fmtTime(outputDuration(ed.project), 2);
+      if (!lengthValue.isConnected) lengthEl.append("Clip ", lengthValue);
+      if (shownLength !== lengthText) {
+        shownLength = lengthText;
+        lengthValue.textContent = lengthText;
+      }
     }
   }
 
@@ -299,7 +310,7 @@ function editorPage(root: HTMLElement, path: string): PageHandle {
       positionEl.textContent = position;
     }
     timeline.follow(time);
-    if (isImmediate) timeline.drawNow();
+    if (isImmediate) timeline.drawNow(true);
     else timeline.schedule();
   }
 
@@ -315,29 +326,17 @@ function editorPage(root: HTMLElement, path: string): PageHandle {
     player.seek(clamp(player.time + count * ed.frame(), 0, ed.duration));
   }
 
-  function markIn(): void {
+  function markEdge(which: "start" | "end"): void {
     const project = ed.project;
     if (!project) return;
     const time = player.time;
-    if (time >= project.trim.end - 0.1) {
-      toast("The start has to be before the end.");
+    const isInvalid = which === "start" ? time >= project.trim.end - 0.1 : time <= project.trim.start + 0.1;
+    if (isInvalid) {
+      toast(which === "start" ? "The start has to be before the end." : "The end has to be after the start.");
       return;
     }
     edit((pr) => {
-      pr.trim.start = time;
-    });
-  }
-
-  function markOut(): void {
-    const project = ed.project;
-    if (!project) return;
-    const time = player.time;
-    if (time <= project.trim.start + 0.1) {
-      toast("The end has to be after the start.");
-      return;
-    }
-    edit((pr) => {
-      pr.trim.end = time;
+      pr.trim[which] = time;
     });
   }
 
@@ -385,7 +384,18 @@ function editorPage(root: HTMLElement, path: string): PageHandle {
     void showExport(true).catch(warn);
   }
 
-  const onKey = editorKeys(ed, host, player, timeline, { undo, redo, startExport, markIn, markOut, split, step, loopButton, expandButton, timeEl });
+  const onKey = editorKeys(ed, host, player, timeline, {
+    undo,
+    redo,
+    startExport,
+    markIn: () => markEdge("start"),
+    markOut: () => markEdge("end"),
+    split,
+    step,
+    loopButton,
+    expandButton,
+    timeEl,
+  });
   document.addEventListener("keydown", onKey, true);
 
   let opened: OpenResponse | null = null;
@@ -548,6 +558,7 @@ function editorPage(root: HTMLElement, path: string): PageHandle {
     if (!isAlive) return;
     isAlive = false;
     clearTimeout(slowTimer);
+    cancelAnimationFrame(pendingSync);
     if (previewJob !== null) {
       void api.send("POST", `/api/jobs/${previewJob}/cancel`, {}, { keepalive: true }).catch(warn);
     }
@@ -559,9 +570,7 @@ function editorPage(root: HTMLElement, path: string): PageHandle {
     document.removeEventListener("keydown", onKey, true);
     player.destroy();
     timeline.destroy();
-    document.querySelectorAll("dialog[open]").forEach((el) => {
-      if (el instanceof HTMLDialogElement) el.close();
-    });
+    for (const el of document.querySelectorAll("dialog[open]")) if (el instanceof HTMLDialogElement) el.close();
   }
 
   window.addEventListener("pagehide", cleanup);

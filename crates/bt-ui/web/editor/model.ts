@@ -533,6 +533,14 @@ export class History {
     this.limit = limit;
   }
 
+  isGrouping(key: string | null): boolean {
+    return Boolean(key && key === this.lastKey && performance.now() - this.lastAt < 1200);
+  }
+
+  touch(key: string | null): void {
+    if (key && key === this.lastKey) this.lastAt = performance.now();
+  }
+
   record(snapshot: string, key: string | null): void {
     const now = performance.now();
     if (key && key === this.lastKey && now - this.lastAt < 1200) {

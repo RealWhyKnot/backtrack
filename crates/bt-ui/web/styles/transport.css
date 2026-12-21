@@ -102,13 +102,59 @@
   border-right: 1px solid var(--line-2);
 }
 
+.timeline-wrap {
+  position: relative;
+  width: 100%;
+  height: clamp(160px, 22vh, 216px);
+  overflow: hidden;
+  background: var(--timeline);
+}
+
 .timeline {
   display: block;
   width: 100%;
-  height: clamp(160px, 22vh, 216px);
+  height: 100%;
   background: var(--timeline);
   cursor: var(--cursor, default);
   touch-action: none;
+}
+
+.timeline-head {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 3px;
+  margin-left: -1.5px;
+  background: var(--accent);
+  pointer-events: none;
+  transform: translateX(var(--head-x, 0));
+}
+
+.timeline-head::before {
+  content: "";
+  position: absolute;
+  inset: 0 1px;
+  background: var(--ice);
+}
+
+.timeline-head-cap {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 12px;
+  height: 8px;
+  margin-left: -6px;
+  background: var(--accent);
+}
+
+.timeline-head-cap::after {
+  content: "";
+  position: absolute;
+  top: 8px;
+  left: 0;
+  border-inline: 6px solid transparent;
+  border-top: 6px solid var(--accent);
 }
 
 .editor:has(.expand-button[aria-pressed="true"]) {
@@ -120,7 +166,7 @@
   grid-template-rows: minmax(0, 1fr);
 }
 
-.editor:has(.expand-button[aria-pressed="true"]) :is(.ed-side, .ed-bar, .timeline, .timeline-tools) {
+.editor:has(.expand-button[aria-pressed="true"]) :is(.ed-side, .ed-bar, .timeline-wrap, .timeline, .timeline-tools) {
   display: none;
 }
 
@@ -205,13 +251,13 @@
 }
 
 @media (height <= 760px), (width <= 680px) {
-  .timeline {
+  .timeline-wrap {
     height: 148px;
   }
 }
 
 @media (height <= 600px) {
-  .timeline {
+  .timeline-wrap {
     height: 132px;
   }
 

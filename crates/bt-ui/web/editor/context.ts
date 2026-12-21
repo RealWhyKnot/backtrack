@@ -35,6 +35,7 @@ export type Editor = {
   frame: () => number;
   parseTime: (text: string) => number;
   seek: (time: number) => void;
+  seekLive: (time: number) => void;
   pause: () => void;
   togglePlay: () => void;
   openPath: (path: string) => void;

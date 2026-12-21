@@ -13,28 +13,50 @@ export class Filmstrip {
   private spacing = 0;
   private samples: number[] = [];
   private delay = 0;
+  private flushTimer = 0;
   private timeout = 0;
   private decoder: HTMLVideoElement | null = null;
   private cursor = 0;
   private target = 0;
+  version = 0;
 
   constructor(redraw: () => void) {
     this.redraw = redraw;
+  }
+
+  private scheduleRedraw(isImmediate = false): void {
+    this.version++;
+    if (isImmediate) {
+      if (this.flushTimer) {
+        clearTimeout(this.flushTimer);
+        this.flushTimer = 0;
+      }
+      this.redraw();
+      return;
+    }
+    if (this.flushTimer) return;
+    this.flushTimer = window.setTimeout(() => {
+      this.flushTimer = 0;
+      this.redraw();
+    }, 150);
   }
 
   load(url: string, duration: number): void {
     this.destroy();
     this.url = url;
     this.duration = duration;
-    this.redraw();
+    this.scheduleRedraw(true);
   }
 
   destroy(): void {
     this.url = "";
     clearTimeout(this.delay);
+    clearTimeout(this.flushTimer);
+    this.flushTimer = 0;
     this.release();
     this.samples = [];
     this.cache.clear();
+    this.version++;
   }
 
   private release(): void {
@@ -116,7 +138,8 @@ export class Filmstrip {
       }
     }
     this.cache.set(this.target, still);
-    this.redraw();
+    const hasMore = this.samples.slice(this.cursor).some((time) => !this.cache.has(time) && time < video.duration);
+    this.scheduleRedraw(!hasMore);
     this.next();
   };
 
@@ -132,8 +155,13 @@ export class Filmstrip {
     if (spacing === this.spacing && this.samples.length === end - start && this.samples[0] === (start + 0.5) * spacing) return;
     this.spacing = spacing;
     this.samples = Array.from({ length: end - start }, (_sample, index) => (start + index + 0.5) * spacing);
+    if (this.samples.every((time) => this.cache.has(time))) return;
     clearTimeout(this.delay);
-    this.release();
+    if (this.decoder) {
+      this.cursor = 0;
+      if (!this.decoder.seeking && this.decoder.readyState >= 1) this.next();
+      return;
+    }
     this.delay = window.setTimeout(this.start, 150);
   }
 

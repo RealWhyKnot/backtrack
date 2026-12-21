@@ -2,7 +2,7 @@ import { elem, fmtTime, clamp } from "../dom.ts";
 import type { Editor } from "./context.ts";
 import { EPS } from "./model.ts";
 import { Filmstrip } from "./filmstrip.ts";
-import { drawBase } from "./timeline-draw.ts";
+import { drawBackdrop, drawBase } from "./timeline-draw.ts";
 import { hitAt, snapTime } from "./timeline-hit.ts";
 import type { Hit, SnapSkip, TextEdge, TimelinePoint, TrimSide } from "./timeline-hit.ts";
 import { HANDLE_PX, timelineColors } from "./timeline-scene.ts";
@@ -26,9 +26,11 @@ export class Timeline implements Scene {
   readonly ed: Editor;
   readonly colors = timelineColors();
   readonly filmstrip = new Filmstrip(() => this.refresh());
+  readonly root: HTMLDivElement;
   readonly canvas: HTMLCanvasElement;
   readonly ctx: CanvasRenderingContext2D;
-  readonly base: HTMLCanvasElement;
+  readonly backdrop: HTMLCanvasElement;
+  readonly playhead: HTMLDivElement;
   readonly resize: ResizeObserver;
   view: View = { start: 0, end: 1 };
   peaks: readonly number[] | null = null;
@@ -36,6 +38,11 @@ export class Timeline implements Scene {
   drag: DragState | null = null;
   isDirty = true;
   pending = 0;
+  private cursor = "";
+  private headPx = Number.NaN;
+  private backdropKey = "";
+  private peaksVersion = 0;
+  private ariaAt = 0;
   private ariaMax = "";
   private ariaNow = "";
   private ariaText = "";
@@ -44,7 +51,9 @@ export class Timeline implements Scene {
     this.ed = ed;
     this.canvas = elem("canvas", { class: "timeline", tabindex: "0", "data-focus-home": "", role: "slider", "aria-label": "Timeline", "aria-valuemin": "0" });
     this.ctx = canvasContext(this.canvas);
-    this.base = document.createElement("canvas");
+    this.backdrop = document.createElement("canvas");
+    this.playhead = elem("div", { class: "timeline-head", "aria-hidden": "true" }, elem("span", { class: "timeline-head-cap" }));
+    this.root = elem("div", { class: "timeline-wrap" }, this.canvas, this.playhead);
     this.resize = new ResizeObserver(() => {
       this.layout();
     });
@@ -78,6 +87,7 @@ export class Timeline implements Scene {
 
   setPeaks(peaks: readonly number[] | null): void {
     this.peaks = peaks;
+    this.peaksVersion++;
     this.refresh();
   }
 
@@ -117,9 +127,11 @@ export class Timeline implements Scene {
     if (this.canvas.width !== width || this.canvas.height !== height) {
       this.canvas.width = width;
       this.canvas.height = height;
-      this.base.width = width;
-      this.base.height = height;
+      this.backdrop.width = width;
+      this.backdrop.height = height;
+      this.backdropKey = "";
     }
+    this.headPx = Number.NaN;
     this.refresh();
   }
 
@@ -146,46 +158,35 @@ export class Timeline implements Scene {
     });
   }
 
-  drawNow(): void {
+  drawNow(isPlaying = false): void {
     if (this.pending) {
       cancelAnimationFrame(this.pending);
       this.pending = 0;
     }
-    this.draw();
+    this.draw(isPlaying);
   }
 
-  draw(): void {
+  draw(isPlaying = false): void {
     const project = this.ed.project;
     if (!project) return;
     if (this.isDirty) {
-      drawBase(this, this.base, project);
+      const key = `${this.canvas.width}x${this.canvas.height}|${this.dpr}|${this.view.start.toFixed(6)}..${this.view.end.toFixed(6)}|${this.ed.duration.toFixed(4)}|${this.peaksVersion}|${this.filmstrip.version}`;
+      if (this.backdropKey !== key) {
+        this.backdropKey = key;
+        drawBackdrop(this, this.backdrop, project);
+      }
+      drawBase(this, this.canvas, this.backdrop, project);
       this.isDirty = false;
     }
-    const ctx = this.ctx;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
-    ctx.drawImage(this.base, 0, 0);
     const now = this.ed.time();
-    const posX = Math.round(this.xAt(now)) + 0.5;
-    const dpr = this.dpr;
-    ctx.beginPath();
-    ctx.moveTo(posX, 0);
-    ctx.lineTo(posX, this.canvas.height);
-    ctx.strokeStyle = this.colors.head;
-    ctx.lineWidth = 3 * dpr;
-    ctx.stroke();
-    ctx.strokeStyle = this.colors.headEdge;
-    ctx.lineWidth = Math.max(1, dpr);
-    ctx.stroke();
-    ctx.fillStyle = this.colors.head;
-    ctx.beginPath();
-    ctx.moveTo(posX - 6 * dpr, 0);
-    ctx.lineTo(posX + 6 * dpr, 0);
-    ctx.lineTo(posX + 6 * dpr, 8 * dpr);
-    ctx.lineTo(posX, 14 * dpr);
-    ctx.lineTo(posX - 6 * dpr, 8 * dpr);
-    ctx.closePath();
-    ctx.fill();
+    const px = Math.round(this.xAt(now));
+    if (px !== this.headPx) {
+      this.headPx = px;
+      this.playhead.style.setProperty("--head-x", `${px / this.dpr}px`);
+    }
+    const perfNow = performance.now();
+    if (isPlaying && perfNow - this.ariaAt < 250) return;
+    this.ariaAt = perfNow;
     const ariaMax = String(Math.round(this.ed.duration * 100) / 100);
     const ariaNow = String(Math.round(now * 100) / 100);
     const ariaText = fmtTime(now);
@@ -279,7 +280,10 @@ export class Timeline implements Scene {
       if (hit && (hit.kind === "trim" || (hit.kind === "text" && hit.edge !== "move"))) cursor = "ew-resize";
       else if (hit && (hit.kind === "zoom" || hit.kind === "text")) cursor = "grab";
       else if (hit) cursor = "pointer";
-      this.canvas.style.setProperty("--cursor", cursor);
+      if (this.cursor !== cursor) {
+        this.cursor = cursor;
+        this.canvas.style.setProperty("--cursor", cursor);
+      }
       return;
     }
     if (!drag.hasMoved && Math.abs(pt.px - drag.x) < 3 * this.dpr) return;
@@ -287,7 +291,7 @@ export class Timeline implements Scene {
     const dur = this.ed.duration;
     const minLen = Math.max(0.1, this.ed.frame() * 3);
     if (drag.kind === "seek") {
-      this.ed.seek(this.snap(clamp(pt.t, 0, dur), event, { playhead: true }));
+      this.ed.seekLive(this.snap(clamp(pt.t, 0, dur), event, { playhead: true }));
     } else if (drag.kind === "trim") {
       let time = this.snap(clamp(pt.t, 0, dur), event, { trim: drag.which, quiet: true });
       if (drag.which === "start") time = Math.min(time, project.trim.end - minLen);
@@ -298,9 +302,9 @@ export class Timeline implements Scene {
           pr.trim[drag.which] = at;
         },
         `trim-${drag.which}`,
-        { panel: "trim" }
+        { panel: "sync" }
       );
-      this.ed.seek(time);
+      this.ed.seekLive(time);
     } else if (drag.kind === "zoom") {
       const time = this.snap(clamp(pt.t, 0, dur), event, { zoomT: drag.t });
       if (project.zoom.some((key) => Math.abs(key.t - time) < EPS && Math.abs(key.t - drag.t) > EPS)) return;
@@ -317,7 +321,7 @@ export class Timeline implements Scene {
       drag.t = time;
       drag.self = time;
       this.ed.select({ kind: "zoom", t: time }, { quiet: true });
-      this.ed.seek(time);
+      this.ed.seekLive(time);
     } else {
       const delta = pt.t - drag.from;
       this.ed.edit(
