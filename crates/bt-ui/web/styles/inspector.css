@@ -1,0 +1,280 @@
+.preset-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  flex: none;
+}
+
+.move-presets,
+.text-presets {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.text-presets {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.move-presets button,
+.text-presets button {
+  display: flex;
+  flex-direction: column;
+  height: auto;
+  padding: 8px;
+  background: var(--raise);
+  font-size: 0.8125rem;
+  gap: 4px;
+  border-color: var(--line);
+}
+
+.move-presets button:is(:hover, :focus-visible),
+.text-presets button:is(:hover, :focus-visible) {
+  background: var(--accent-bg);
+  border-color: var(--accent-line);
+}
+
+.text-presets canvas {
+  width: 100%;
+  aspect-ratio: 20 / 9;
+  background: var(--stage);
+  border-radius: 4px;
+}
+
+.move-presets svg {
+  width: 100%;
+  max-width: 84px;
+  height: 44px;
+  color: var(--accent);
+}
+
+.move-presets path {
+  stroke: currentcolor;
+  stroke-width: 2;
+  fill: none;
+}
+
+.move-presets circle {
+  fill: var(--ice);
+  stroke: none;
+}
+
+.trim-tools {
+  gap: 16px;
+}
+
+.trim-tools > * {
+  flex: none;
+}
+
+.tool-heading {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+  gap: 8px;
+}
+
+.tool-heading > svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--accent);
+}
+
+.tool-heading h3 {
+  font: 600 0.875rem/1.4 var(--font-ui);
+}
+
+.trim-tools .out-summary {
+  padding: 0;
+  background: transparent;
+}
+
+.trim-tools .out-summary b {
+  color: var(--ice);
+  font-size: 0.8125rem;
+  margin-inline-start: 4px;
+}
+
+.trim-tools .pair {
+  gap: 12px;
+}
+
+.trim-tools .row {
+  gap: 4px;
+}
+
+:where(.trim-tools) .row input {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.trim-tools .row button {
+  color: var(--warn);
+}
+
+.speed-tools,
+.marker-tools,
+.transform-tools {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  gap: 12px;
+}
+
+.speed-tools input {
+  width: 80px;
+  font: 0.8125rem/1.25 var(--font-mono);
+  text-align: right;
+}
+
+.speed-tools .seg {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.speed-tools .seg > button {
+  padding: 0;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.75rem;
+}
+
+.marker-tools .tool-heading > svg {
+  color: var(--warn);
+}
+
+.marker-tools .tool-heading {
+  gap: 4px;
+}
+
+.marker-tools h3 {
+  margin-inline: 4px;
+}
+
+.add-marker kbd {
+  color: var(--dim);
+}
+
+.marker-list {
+  display: flex;
+  flex-direction: column;
+  max-height: clamp(128px, 24vh, 280px);
+  overflow: hidden auto;
+  gap: 4px;
+}
+
+.marker-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) var(--control);
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--radius);
+}
+
+.marker-row[data-selected="true"] {
+  background: var(--accent-bg);
+}
+
+.marker-row .num {
+  color: var(--warn);
+  font-size: 0.75rem;
+  padding: 0 4px;
+  gap: 4px;
+}
+
+.marker-row input {
+  min-width: 0;
+  width: 100%;
+  background: transparent;
+  border-color: transparent;
+}
+
+.marker-row input:hover,
+.marker-row input:focus-visible {
+  border-color: var(--line-2);
+  background: var(--input);
+}
+
+.cut-selection {
+  color: var(--ice);
+  background: var(--accent-bg);
+  border-color: var(--accent-line);
+}
+
+@media (height <= 660px), (width <= 680px) {
+  .trim-tools {
+    gap: 8px;
+  }
+
+  .speed-tools,
+  .marker-tools {
+    padding-top: 8px;
+    gap: 8px;
+  }
+}
+
+.cut-count {
+  display: block;
+  text-align: right;
+  margin-top: 4px;
+  color: var(--problem-mild-text);
+}
+
+.crop-tools > * {
+  flex-shrink: 0;
+}
+
+.crop-tools .prop {
+  gap: 12px;
+}
+
+.crop-tools .seg {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.crop-tools .seg > button {
+  height: 44px;
+  margin: 0;
+  border-radius: var(--radius);
+  padding: 0 4px;
+}
+
+.crop-tools .seg svg,
+.crop-tools .transform-actions svg {
+  width: 18px;
+  height: 18px;
+}
+
+.shape-guide {
+  width: var(--shape-w, 16px);
+  height: var(--shape-h, 16px);
+  border: 1.5px solid currentcolor;
+  border-radius: 2px;
+}
+
+.transform-actions {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.transform-actions .icon {
+  width: auto;
+}
+
+@media (height <= 640px) {
+  .crop-tools .seg > button {
+    height: 32px;
+  }
+
+  .transform-tools {
+    padding-top: 8px;
+    gap: 8px;
+  }
+}

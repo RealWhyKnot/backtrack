@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Backtrack</title>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/app.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header id="top" class="top">
+      <a class="brand" href="#/library" aria-label="Backtrack library">
+        <img src="/icon.svg" alt="" />
+        <span>Backtrack</span>
+      </a>
+      <nav id="nav" class="nav" aria-label="Pages">
+        <a href="#/library" data-page="library">Library</a>
+        <a href="#/editor" data-page="editor">Editor</a>
+        <a href="#/settings" data-page="settings">Settings</a>
+        <a href="#/perf" data-page="perf" hidden>Performance</a>
+      </nav>
+      <div class="spacer"></div>
+      <div id="rec" class="rec" role="status" aria-live="polite" data-buffer="false">
+        <span class="dot"></span>
+        <span class="rec-text"></span>
+        <span class="rec-time" aria-hidden="true" hidden></span>
+        <span class="rec-detail" hidden></span>
+        <span class="rec-meter" aria-hidden="true" hidden><span class="rec-meter-fill"></span></span>
+      </div>
+      <button id="rec-toggle" class="rec-toggle" type="button" hidden></button>
+      <button id="save-clip" type="button" class="primary save-clip" disabled>Save clip</button>
+    </header>
+    <div id="problems" class="problems" hidden></div>
+    <main id="view" class="view"></main>
+    <div id="toasts" class="toasts" aria-live="polite"></div>
+    <div id="drop" class="drop" hidden><div>Drop a video to open it in the editor</div></div>
+  </body>
+</html>

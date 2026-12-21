@@ -1,0 +1,13 @@
+{
+  "name": "backtrack",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "prettier": "3.10.2",
+    "typescript": "6.0.3"
+  }
+}

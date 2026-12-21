@@ -1,0 +1,13 @@
+@import "./styles/base.css";
+@import "./styles/shell.css";
+@import "./styles/library.css";
+@import "./styles/clips.css";
+@import "./styles/editor.css";
+@import "./styles/open.css";
+@import "./styles/transport.css";
+@import "./styles/inspector.css";
+@import "./styles/settings.css";
+@import "./styles/settings-nav.css";
+@import "./styles/settings-audio.css";
+@import "./styles/welcome.css";
+@import "./styles/perf.css";

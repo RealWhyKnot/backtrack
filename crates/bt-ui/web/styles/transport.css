@@ -1,0 +1,221 @@
+.transport {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px var(--gutter);
+  border-block: 1px solid var(--line);
+  background: var(--panel);
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+
+.transport-group {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+}
+
+.transport .icon {
+  width: var(--control);
+  height: var(--control);
+}
+
+:where(.transport) button {
+  background: transparent;
+  border-color: transparent;
+}
+
+.transport .small {
+  height: var(--control);
+  font-weight: 600;
+}
+
+.transport svg {
+  width: 18px;
+  height: 18px;
+}
+
+.transport .transport-play {
+  border-radius: 50%;
+  background: var(--accent-strong);
+  color: var(--ink);
+  border-color: var(--accent-border);
+}
+
+.transport-play svg {
+  fill: currentcolor;
+  width: 20px;
+  height: 20px;
+}
+
+.transport .transport-play:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.transport .mark-button {
+  color: var(--warn);
+}
+
+.transport .time {
+  font: 0.8125rem/1.4 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--dim);
+  white-space: nowrap;
+  margin: 0 4px;
+}
+
+.transport .time b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.transport .time-display {
+  display: inline-block;
+  padding-inline: 8px;
+  border-color: var(--line);
+  background: var(--input);
+}
+
+.transport .time-display b {
+  color: var(--accent-strong);
+}
+
+.transport .rate {
+  min-width: 40px;
+  color: var(--ice);
+  font-size: 0.75rem;
+}
+
+.transport .sep {
+  width: 1px;
+  height: 20px;
+  background: var(--line-2);
+  margin: 0 8px;
+  flex: none;
+}
+
+.timeline-tools {
+  display: flex;
+  gap: 4px;
+  padding-right: 8px;
+  margin-right: 4px;
+  border-right: 1px solid var(--line-2);
+}
+
+.timeline {
+  display: block;
+  width: 100%;
+  height: clamp(160px, 22vh, 216px);
+  background: var(--timeline);
+  cursor: var(--cursor, default);
+  touch-action: none;
+}
+
+.editor:has(.expand-button[aria-pressed="true"]) {
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
+.editor:has(.expand-button[aria-pressed="true"]) .ed-main {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.editor:has(.expand-button[aria-pressed="true"]) :is(.ed-side, .ed-bar, .timeline, .timeline-tools) {
+  display: none;
+}
+
+@media (width <= 1100px) {
+  .transport {
+    gap: 2px;
+  }
+
+  .transport .time {
+    font-size: 0.75rem;
+  }
+
+  .transport .small {
+    padding-inline: 4px;
+    gap: 4px;
+  }
+
+  .transport .sep {
+    margin-inline: 4px;
+  }
+
+  .timeline-tools {
+    gap: 0;
+  }
+}
+
+@media (width <= 960px) {
+  .transport .time:not(.time-display) {
+    display: none;
+  }
+}
+
+@media (width <= 840px) {
+  .transport .sep {
+    margin: 0;
+  }
+}
+
+@media (width <= 795px) {
+  .transport .small span {
+    display: none;
+  }
+
+  .transport .small {
+    width: var(--control);
+  }
+}
+
+@media (width <= 740px) {
+  .transport {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto var(--control);
+    padding-block: 4px;
+    row-gap: 4px;
+  }
+
+  .transport-group:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .transport :is(.spacer, .sep) {
+    display: none;
+  }
+
+  .transport .time-display {
+    margin-inline-start: auto;
+    min-width: 0;
+    padding-inline: 4px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .transport .rate:empty {
+    display: none;
+  }
+}
+
+@media (width <= 400px) {
+  .transport {
+    padding-inline: 8px;
+  }
+}
+
+@media (height <= 760px), (width <= 680px) {
+  .timeline {
+    height: 148px;
+  }
+}
+
+@media (height <= 600px) {
+  .timeline {
+    height: 132px;
+  }
+
+  .transport {
+    padding-block: 4px;
+  }
+}

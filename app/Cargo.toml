@@ -1,0 +1,73 @@
+[package]
+name = "backtrack"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "backtrack"
+path = "src/lib.rs"
+
+[[bin]]
+name = "backtrack"
+path = "src/main.rs"
+
+[dependencies]
+bt-num.workspace = true
+bt-buffer.workspace = true
+bt-core.workspace = true
+bt-detect.workspace = true
+bt-library.workspace = true
+bt-recorder.workspace = true
+bt-ui.workspace = true
+bt-update.workspace = true
+bt-video.workspace = true
+bt-voice.workspace = true
+crossbeam-channel.workspace = true
+tracing.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tao.workspace = true
+pageframe.workspace = true
+wry.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-core.workspace = true
+windows = { workspace = true, features = [
+    "Data_Xml_Dom",
+    "Foundation",
+    "UI_Notifications",
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Media_Audio",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Console",
+    "Win32_System_DataExchange",
+    "Win32_System_IO",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_Pipes",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Input_XboxController",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+bt-art.workspace = true
+embed-resource = "=3.0.12"
+
+[lints]
+workspace = true

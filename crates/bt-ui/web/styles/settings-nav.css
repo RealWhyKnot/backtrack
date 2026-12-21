@@ -1,0 +1,127 @@
+.set-nav {
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+  padding: 24px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow: hidden auto;
+}
+
+.set-nav a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 36px;
+  flex: none;
+  padding: 0 12px;
+  border-radius: var(--radius);
+  color: var(--dim);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.set-nav-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.set-nav a:hover {
+  background: var(--raise);
+  color: var(--text);
+}
+
+.set-nav a[aria-current="true"] {
+  background: var(--accent-bg);
+  color: var(--ice);
+}
+
+.set-nav a[aria-current="true"]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 10px;
+  width: 3px;
+  height: 16px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.set-nav .changed::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+}
+
+.set-nav :not(.changed) > .changed-note {
+  display: none;
+}
+
+.set-nav a svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.set-nav a[aria-current] svg {
+  color: var(--accent);
+}
+
+.set-nav a[data-id="recording"],
+.set-nav a[data-id="library"] {
+  margin-top: 16px;
+}
+
+@media (width <= 980px) {
+  .set-nav {
+    padding: 16px 8px;
+  }
+
+  .set-nav a {
+    gap: 8px;
+    padding-inline: 8px;
+  }
+}
+
+@media (height <= 560px) {
+  .set-nav {
+    padding-block: 12px;
+  }
+
+  .set-nav a {
+    height: 32px;
+  }
+
+  .set-nav a[aria-current="true"]::before {
+    top: 8px;
+  }
+
+  .set-nav a[data-id="recording"],
+  .set-nav a[data-id="library"] {
+    margin-top: 8px;
+  }
+}
+
+@media (width <= 680px) {
+  .set-nav a {
+    justify-content: center;
+  }
+
+  .set-nav-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+
+  .set-nav .changed::after {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+  }
+}
