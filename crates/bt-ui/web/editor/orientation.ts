@@ -32,7 +32,7 @@ function moveRect(rect: Rect, action: Exclude<Transform, "reset">): Rect {
   }
 }
 
-function sourceRect(project: Orientation, rect: Rect): Rect {
+export function sourceRect(project: Orientation, rect: Rect): Rect {
   let source = rect;
   if (project.flip_x) source = moveRect(source, "horizontal");
   if (project.flip_y) source = moveRect(source, "vertical");

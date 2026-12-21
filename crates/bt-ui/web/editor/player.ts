@@ -1,24 +1,13 @@
 import { elem, type Child } from "../dom.ts";
 import type { Editor } from "./context.ts";
 import { viewRect, cropRect, inCut, keptSpans, fadeAlpha, FULL, EPS, zoomAt, type Project, type Rect } from "./model.ts";
-import { textHit } from "./text.ts";
-import { hitRect, dragRect, cursorFor, cropLock, type Handle } from "./crop.ts";
-import { keyAt, sortKeys } from "./zoom.ts";
+import { moveStageDrag, stageHoverCursor, startStageDrag, type DragState, type Pointer, type StageDragContext, type StageMode } from "./stage-drag.ts";
 import { TrackAudio } from "./tracks.ts";
 import { drawStage, syncVideoBox } from "./stage-video.ts";
 
 const PAD = 12;
 
-export type PlayerMode = "output" | "crop" | "zoom" | "text";
-
-type Lock = ReturnType<typeof cropLock>;
-
-type Pointer = { px: number; py: number; x: number; y: number };
-
-type DragState =
-  | { kind: "crop"; handle: Handle; start: Rect; from: Pointer; lock: Lock; hasMoved: boolean }
-  | { kind: "zoom"; handle: Handle; start: Rect; from: Pointer; t: number; isKeyed: boolean; keyT: number; hasMoved: boolean }
-  | { kind: "text"; id: string; start: { x: number; y: number }; from: Pointer; hasMoved: boolean };
+export type PlayerMode = StageMode;
 
 type NoteContent = Child | readonly Child[];
 
@@ -33,10 +22,6 @@ function isNoteChild(child: unknown): child is Node | string {
   return child instanceof Node;
 }
 
-function handleCursor(handle: Handle | null): string {
-  return handle ? cursorFor(handle) : "default";
-}
-
 function projectOf(ed: Editor): Project {
   if (!ed.project) throw new Error("The editor has no project yet");
   return ed.project;
@@ -44,6 +29,7 @@ function projectOf(ed: Editor): Project {
 
 export class Player {
   readonly ed: Editor;
+  readonly clip: HTMLDivElement;
   readonly video: HTMLVideoElement;
   readonly canvas: HTMLCanvasElement;
   readonly ctx: CanvasRenderingContext2D;
@@ -61,6 +47,10 @@ export class Player {
   private isDestroyed = false;
   private isWaiting = false;
   private hasCanvasContent = true;
+  private overlayKey = "";
+  private cursor = "";
+  private queuedSeek: number | null = null;
+  private lastVolumeKey = "";
   reverseTimer = 0;
   reverseRate = 1;
   drag: DragState | null = null;
@@ -69,11 +59,12 @@ export class Player {
   constructor(ed: Editor) {
     this.ed = ed;
     this.video = elem("video", { preload: "auto", width: 1280, height: 720, playsinline: true, disablepictureinpicture: true, "aria-hidden": "true" });
+    this.clip = elem("div", { class: "stage-clip", "aria-hidden": "true" }, this.video);
     this.canvas = elem("canvas", { "aria-label": "Video preview", role: "img" });
     this.ctx = canvasContext(this.canvas);
     this.note = elem("div", { class: "stage-note", hidden: true });
     this.toolLabel = elem("div", { class: "stage-tool", hidden: true });
-    this.root = elem("div", { class: "stage" }, this.video, this.canvas, this.note, this.tracks.root);
+    this.root = elem("div", { class: "stage" }, this.clip, this.canvas, this.note, this.tracks.root);
     this.resize = new ResizeObserver(() => this.layout());
     this.resize.observe(this.root);
     this.bind();
@@ -93,6 +84,15 @@ export class Player {
     });
     video.addEventListener("seeked", () => {
       if (this.isDestroyed) return;
+      if (this.queuedSeek !== null) {
+        const next = this.queuedSeek;
+        this.queuedSeek = null;
+        if (Math.abs(next - video.currentTime) > 0.001) {
+          video.currentTime = next;
+          this.invalidate();
+          return;
+        }
+      }
       this.invalidate();
       this.ed.onTime(video.currentTime);
       this.followTracks();
@@ -126,6 +126,7 @@ export class Player {
       if (this.isDestroyed || !video.error) return;
       this.isReady = false;
       this.isWaiting = true;
+      this.queuedSeek = null;
       this.stopFrames();
       this.stopReverse();
       this.followTracks();
@@ -146,11 +147,14 @@ export class Player {
   load(url: string): void {
     this.isReady = false;
     this.isWaiting = false;
+    this.queuedSeek = null;
+    this.lastVolumeKey = "";
     this.stopReverse();
     this.stopFrames();
     this.lastFrame = null;
     this.root.classList.remove("direct-video");
     this.hasCanvasContent = true;
+    this.overlayKey = "";
     this.video.src = url;
     this.invalidate();
   }
@@ -182,7 +186,7 @@ export class Player {
   }
 
   get time(): number {
-    return this.video.currentTime || 0;
+    return this.queuedSeek ?? (this.video.currentTime || 0);
   }
 
   setMode(mode: PlayerMode): void {
@@ -217,6 +221,10 @@ export class Player {
     const hasSizeChanged = this.canvas.width !== canvasW || this.canvas.height !== canvasH;
     if (this.canvas.width !== canvasW) this.canvas.width = canvasW;
     if (this.canvas.height !== canvasH) this.canvas.height = canvasH;
+    if (hasSizeChanged) {
+      this.hasCanvasContent = false;
+      this.overlayKey = "";
+    }
     const width = `${rect.width}px`;
     const height = `${rect.height}px`;
     if (this.canvas.style.getPropertyValue("--canvas-width") !== width) this.canvas.style.setProperty("--canvas-width", width);
@@ -235,7 +243,7 @@ export class Player {
     const previous = this.box;
     const hasBoxChanged = previous.x !== box.x || previous.y !== box.y || previous.w !== box.w || previous.h !== box.h;
     this.box = box;
-    syncVideoBox(this.video, this.box, this.dpr);
+    syncVideoBox(this.clip, this.box, this.dpr);
     const frame = [this.box.x, this.box.y, this.box.w, this.box.h].map((count) => Math.round((count / this.dpr) * 10) / 10).join(",");
     if (this.canvas.dataset["frame"] !== frame) this.canvas.dataset["frame"] = frame;
     if (hasSizeChanged || hasScaleChanged || hasBoxChanged) this.invalidate();
@@ -325,14 +333,22 @@ export class Player {
     const video = this.video;
     const fade = fadeAlpha(project, time);
     if (this.tracks.isReady) {
+      let key = `t:${fade.toFixed(4)}`;
+      for (const track of project.audio) key += `|${track.index}:${track.mute ? 0 : track.volume}`;
+      if (key === this.lastVolumeKey) return;
+      this.lastVolumeKey = key;
       video.muted = true;
       this.tracks.setGains(project.audio.map((track) => ({ index: track.index, gain: track.mute ? 0 : track.volume * fade })));
       return;
     }
-    video.muted = false;
     const first = project.audio[0];
     const base = first ? (first.mute ? 0 : first.volume) : 1;
-    video.volume = Math.max(0, Math.min(1, base * fade));
+    const nextVol = Math.max(0, Math.min(1, base * fade));
+    const key = `v:${nextVol.toFixed(4)}`;
+    if (key === this.lastVolumeKey && !video.muted) return;
+    this.lastVolumeKey = key;
+    video.muted = false;
+    video.volume = nextVol;
   }
 
   syncSpeed(): void {
@@ -345,13 +361,16 @@ export class Player {
   }
 
   play(): void {
+    const queued = this.queuedSeek;
+    this.queuedSeek = null;
     this.stopReverse();
     const video = this.video;
     if (!this.isReady || video.error) return;
     const project = projectOf(this.ed);
     const first = keptSpans(project)[0];
     if (!first) return;
-    const at = inCut(project, video.currentTime)?.end ?? video.currentTime;
+    const now = queued ?? video.currentTime;
+    const at = inCut(project, now)?.end ?? now;
     const next = at >= project.trim.end - 0.05 || at < first.start - EPS ? first.start : at;
     if (video.currentTime !== next) video.currentTime = next;
     this.syncSpeed();
@@ -366,8 +385,14 @@ export class Player {
   }
 
   pause(): void {
+    const queued = this.queuedSeek;
+    this.queuedSeek = null;
     this.stopReverse();
     this.video.pause();
+    if (queued !== null && Math.abs(queued - this.video.currentTime) > 0.001) {
+      this.video.currentTime = queued;
+      this.ed.onTime(queued);
+    }
     this.syncSpeed();
   }
 
@@ -424,16 +449,34 @@ export class Player {
   }
 
   seek(time: number): void {
+    this.queuedSeek = null;
     const dur = this.ed.duration;
     this.video.currentTime = Math.max(0, Math.min(dur, time));
     this.ed.onTime(this.video.currentTime);
   }
 
+  seekLive(time: number): void {
+    const dur = this.ed.duration;
+    const target = Math.max(0, Math.min(dur, time));
+    if (this.video.seeking) {
+      this.queuedSeek = target;
+      this.ed.onTime(target);
+      return;
+    }
+    this.queuedSeek = null;
+    if (Math.abs(target - this.video.currentTime) > 0.0005) {
+      this.video.currentTime = target;
+    }
+    this.ed.onTime(target);
+  }
+
   draw(time = this.time): void {
-    if (this.video.seeking) return;
+    const isPageframe = document.documentElement.dataset["engine"] === "pageframe";
+    if (this.video.seeking && !isPageframe) return;
     const project = this.ed.project;
-    this.hasCanvasContent = drawStage({
+    const result = drawStage({
       root: this.root,
+      clip: this.clip,
       video: this.video,
       canvas: this.canvas,
       ctx: this.ctx,
@@ -445,7 +488,10 @@ export class Player {
       region: project ? this.region(project, time) : FULL,
       zoomRect: project ? this.zoomRect(project, time) : FULL,
       hasCanvasContent: this.hasCanvasContent,
+      overlayKey: this.overlayKey,
     });
+    this.hasCanvasContent = result.hasCanvasContent;
+    this.overlayKey = result.overlayKey;
   }
 
   zoomRect(project: Project, time: number): Rect {
@@ -465,33 +511,26 @@ export class Player {
     return { px, py, x: (px - box.x) / box.w, y: (py - box.y) / box.h };
   }
 
+  private dragContext(): StageDragContext {
+    return {
+      ed: this.ed,
+      ctx: this.ctx,
+      box: this.box,
+      dpr: this.dpr,
+      mode: this.mode,
+      time: this.time,
+      zoomRect: (project, time) => this.zoomRect(project, time),
+    };
+  }
+
   pointerDown(event: PointerEvent): void {
     const project = this.ed.project;
     if (event.button !== 0 || !project) return;
-    const pt = this.local(event);
-    const time = this.time;
-    const tolX = (10 * this.dpr) / this.box.w;
-    const tolY = (10 * this.dpr) / this.box.h;
-    if (this.mode === "crop" && project.crop) {
-      const handle = hitRect(project.crop, pt.x, pt.y, tolX, tolY);
-      if (handle)
-        this.drag = { kind: "crop", handle, start: { ...project.crop }, from: pt, lock: cropLock(project, this.ed.src, this.ed.isCropFree), hasMoved: false };
-    } else if (this.mode === "zoom") {
-      const rect = this.zoomRect(project, time);
-      const handle = hitRect(rect, pt.x, pt.y, tolX, tolY);
-      if (handle) this.drag = { kind: "zoom", handle, start: { ...rect }, from: pt, t: time, isKeyed: false, keyT: time, hasMoved: false };
-    } else if (this.mode === "text") {
-      const layer = textHit(this.ctx, project, time, this.box.w, this.box.h, pt.px - this.box.x, pt.py - this.box.y);
-      if (layer) {
-        this.ed.select({ kind: "text", id: layer.id });
-        this.drag = { kind: "text", id: layer.id, start: { x: layer.x, y: layer.y }, from: pt, hasMoved: false };
-      } else if (this.ed.selection?.kind === "text") {
-        this.ed.select(null);
-      }
-    } else {
+    if (this.mode === "output") {
       this.ed.togglePlay();
       return;
     }
+    this.drag = startStageDrag(this.dragContext(), project, this.local(event));
     if (this.drag) {
       this.canvas.setPointerCapture(event.pointerId);
       event.preventDefault();
@@ -500,61 +539,11 @@ export class Player {
 
   pointerMove(event: PointerEvent): void {
     const pt = this.local(event);
-    const drag = this.drag;
-    if (!drag) {
+    if (!this.drag) {
       this.hover(pt);
       return;
     }
-    const dx = pt.x - drag.from.x;
-    const dy = pt.y - drag.from.y;
-    if (!drag.hasMoved && Math.hypot((pt.px - drag.from.px) / this.dpr, (pt.py - drag.from.py) / this.dpr) < 2) return;
-    drag.hasMoved = true;
-    if (drag.kind === "crop") {
-      const box = dragRect(drag.start, drag.handle, dx, dy, drag.lock);
-      this.ed.edit(
-        (project) => {
-          project.crop = box;
-        },
-        "crop-drag",
-        { panel: "crop" }
-      );
-    } else if (drag.kind === "zoom") {
-      const box = dragRect(drag.start, drag.handle, dx, dy, 1);
-      const tol = this.ed.frame() / 2;
-      this.ed.edit(
-        (project) => {
-          let key = keyAt(project, drag.t, tol);
-          if (!key) {
-            key = { t: drag.t, rect: box, ease: "smooth" };
-            project.zoom.push(key);
-            sortKeys(project.zoom);
-          }
-          key.rect = box;
-          drag.keyT = key.t;
-        },
-        "zoom-drag",
-        { panel: false }
-      );
-      if (!drag.isKeyed) {
-        drag.isKeyed = true;
-        this.ed.select({ kind: "zoom", t: drag.keyT });
-      }
-    } else {
-      const nx = Math.max(0, Math.min(1, drag.start.x + dx));
-      const ny = Math.max(0, Math.min(1, drag.start.y + dy));
-      const snap = (value: number): number => (Math.abs(value - 0.5) < 0.012 && !event.altKey ? 0.5 : value);
-      this.ed.edit(
-        (project) => {
-          const layer = project.texts.find((layer) => layer.id === drag.id);
-          if (layer) {
-            layer.x = snap(nx);
-            layer.y = snap(ny);
-          }
-        },
-        `text-drag-${drag.id}`,
-        { panel: false }
-      );
-    }
+    moveStageDrag(this.ed, this.drag, pt, this.dpr, event.altKey);
   }
 
   pointerUp(event: PointerEvent): void {
@@ -568,14 +557,10 @@ export class Player {
   hover(pt: Pointer): void {
     const project = this.ed.project;
     if (!project) return;
-    const tolX = (10 * this.dpr) / this.box.w;
-    const tolY = (10 * this.dpr) / this.box.h;
-    let cursor = "default";
-    if (this.mode === "crop" && project.crop) cursor = handleCursor(hitRect(project.crop, pt.x, pt.y, tolX, tolY));
-    else if (this.mode === "zoom") cursor = handleCursor(hitRect(this.zoomRect(project, this.time), pt.x, pt.y, tolX, tolY));
-    else if (this.mode === "text")
-      cursor = textHit(this.ctx, project, this.time, this.box.w, this.box.h, pt.px - this.box.x, pt.py - this.box.y) ? "move" : "default";
-    else if (this.mode === "output") cursor = "pointer";
-    this.canvas.style.setProperty("--cursor", cursor);
+    const cursor = stageHoverCursor(this.dragContext(), project, pt);
+    if (this.cursor !== cursor) {
+      this.cursor = cursor;
+      this.canvas.style.setProperty("--cursor", cursor);
+    }
   }
 }

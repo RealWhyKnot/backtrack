@@ -278,3 +278,51 @@
     gap: 8px;
   }
 }
+
+.track {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--raise);
+}
+
+.track .head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.track .head .name {
+  flex: 1;
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sub-job {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sub-job-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sub-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: clamp(160px, 40vh, 420px);
+  overflow: hidden auto;
+  flex-shrink: 0;
+}
