@@ -189,6 +189,7 @@ function ConvertTo-UnreleasedBody {
     foreach ($name in $BucketOrder) {
         if ($Buckets.Contains($name) -and $Buckets[$name].Count -gt 0) {
             $out.Add("### $name")
+            $out.Add('')
             $out.AddRange([string[]]$Buckets[$name])
             $out.Add('')
             $emitted[$name] = $true
@@ -197,6 +198,7 @@ function ConvertTo-UnreleasedBody {
     foreach ($name in $Buckets.Keys) {
         if (-not $emitted.ContainsKey($name) -and $Buckets[$name].Count -gt 0) {
             $out.Add("### $name")
+            $out.Add('')
             $out.AddRange([string[]]$Buckets[$name])
             $out.Add('')
         }
@@ -290,6 +292,7 @@ if ($Mode -eq 'Append') {
         $log = & git log --first-parent --no-merges --format='%H%x1f%s%x1f%ae%x1f%b%x1e' $Range 2>$null
         if ($LASTEXITCODE -ne 0) {
             Write-Host "::warning::git log returned non-zero for range '$Range' -- treating as no commits."
+            $global:LASTEXITCODE = 0
             return
         }
     } finally {
