@@ -11,7 +11,7 @@
 ### Changed
 - The library loads clips faster.
 - The performance page puts recording stats in one view.
-- **deps-dev:** Bump prettier from 3.10.2 to 3.10.3 in the lint group (f436c6f)
+- **deps:** Bump actions/setup-node (84e3e57)
 
 ### Fixed
 - Fixed stalls during playback and problems converting imported clips.
