@@ -127,7 +127,7 @@ if ($NotesFile) {
 } else {
     $previous = @(git -C $repo tag --list 'v*' --merged HEAD --sort=-v:refname)
     if ($LASTEXITCODE -ne 0) { throw "git tag --list failed ($LASTEXITCODE)" }
-    $range = if ($previous.Count -gt 0) { @("$($previous[0])..HEAD") } else { @('-n', '30') }
+    $range = @(if ($previous.Count -gt 0) { "$($previous[0])..HEAD" } else { '-n', '30' })
     $subjects = @(git -C $repo log --no-merges '--pretty=format:%s' @range)
     if ($LASTEXITCODE -ne 0) { throw "git log failed ($LASTEXITCODE)" }
     $body.Add('Changes:')
