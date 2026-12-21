@@ -293,6 +293,7 @@ fn surface_event(surfaces: Option<&mut Surfaces>, event: &WindowEvent<'_, UserEv
         WindowEvent::WindowEvent { event, .. } => {
             surfaces.window_event(event);
         }
+        WindowEvent::MainEventsCleared => surfaces.flush_input(),
         WindowEvent::RedrawRequested(_) => surfaces.redraw(),
         WindowEvent::UserEvent(UserEvent::Wake(pending)) => {
             pending.store(false, Ordering::Release);
@@ -400,6 +401,52 @@ fn stop_editor(
     }
 }
 
+fn is_cursor_only(event: &WindowEvent<'_, UserEvent>) -> bool {
+    matches!(
+        event,
+        WindowEvent::WindowEvent {
+            event: Win::CursorMoved { .. },
+            ..
+        }
+    )
+}
+
+fn handle_loop_event(
+    event: WindowEvent<'_, UserEvent>,
+    window: &Window,
+    state: Option<&Running>,
+    tracker: &mut Tracker,
+    save_later: &mut SaveLater,
+) -> bool {
+    match event {
+        WindowEvent::WindowEvent { event, .. } => match event {
+            Win::CloseRequested | Win::Destroyed => return true,
+            Win::Moved(_) | Win::Resized(_) => {
+                tracker.update(window);
+                save_later.touch(Instant::now());
+            }
+            _ => {}
+        },
+        WindowEvent::UserEvent(UserEvent::Recorder(event)) => push(state, &event),
+        WindowEvent::UserEvent(UserEvent::Dropped(path)) => {
+            push(state, &open_event(Page::Editor, Some(&path)));
+        }
+        WindowEvent::UserEvent(UserEvent::Command(Command::Quit)) => return true,
+        WindowEvent::UserEvent(UserEvent::Command(command)) => {
+            let link = state.map(|(_, _, link, ..)| link);
+            if let (Some((page, path)), Some((server, ..))) = (command_target(command, link), state)
+            {
+                server.push(&open_event(page, path.as_ref()));
+                window.set_minimized(false);
+                window.set_visible(true);
+                window.set_focus();
+            }
+        }
+        _ => {}
+    }
+    false
+}
+
 pub fn run_editor(
     paths: AppPaths,
     names: &Names,
@@ -453,36 +500,19 @@ pub fn run_editor(
             };
             return;
         }
-        let mut close = false;
+        let cursor_only = is_cursor_only(&event);
         let woken = surface_event(surfaces.as_mut(), &event);
-        match event {
-            WindowEvent::WindowEvent { event, .. } => match event {
-                Win::CloseRequested | Win::Destroyed => close = true,
-                Win::Moved(_) | Win::Resized(_) => {
-                    tracker.update(&window);
-                    save_later.touch(Instant::now());
-                }
-                _ => {}
-            },
-            WindowEvent::UserEvent(UserEvent::Recorder(event)) => push(state.as_ref(), &event),
-            WindowEvent::UserEvent(UserEvent::Dropped(path)) => {
-                push(state.as_ref(), &open_event(Page::Editor, Some(&path)));
-            }
-            WindowEvent::UserEvent(UserEvent::Command(Command::Quit)) => close = true,
-            WindowEvent::UserEvent(UserEvent::Command(command)) => {
-                let link = state.as_ref().map(|(_, _, link, ..)| link);
-                if let (Some((page, path)), Some((server, ..))) =
-                    (command_target(command, link), &state)
-                {
-                    server.push(&open_event(page, path.as_ref()));
-                    window.set_minimized(false);
-                    window.set_visible(true);
-                    window.set_focus();
-                }
-            }
-            _ => {}
-        }
-        if !close && let Some(surfaces) = &mut surfaces {
+        let mut close = handle_loop_event(
+            event,
+            &window,
+            state.as_ref(),
+            &mut tracker,
+            &mut save_later,
+        );
+        if !close
+            && !cursor_only
+            && let Some(surfaces) = &mut surfaces
+        {
             surfaces.pump(woken, Instant::now());
             if let Some(title) = surfaces.take_title() {
                 window.set_title(&title);

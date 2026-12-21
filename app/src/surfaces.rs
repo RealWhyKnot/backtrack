@@ -22,6 +22,7 @@ pub(crate) trait PagePane {
     fn hide(&mut self);
     fn set_busy(&mut self, busy: bool);
     fn set_hash(&mut self, hash: &str);
+    fn flush_input(&mut self) {}
     fn pump(&mut self, woken: bool) -> Vec<ViewEvent>;
     fn next_wake(&self) -> Option<Instant>;
     fn window_event(&mut self, event: &WindowEvent<'_>);
@@ -44,6 +45,10 @@ impl PagePane for PageView {
 
     fn set_hash(&mut self, hash: &str) {
         PageView::set_hash(self, hash);
+    }
+
+    fn flush_input(&mut self) {
+        PageView::flush_input(self);
     }
 
     fn pump(&mut self, woken: bool) -> Vec<ViewEvent> {
@@ -479,6 +484,12 @@ impl<Web: WebPane, Page: PagePane> Surfaces<Web, Page> {
     pub(crate) fn window_event(&mut self, event: &WindowEvent<'_>) {
         if let Some(view) = self.pageframe.as_mut() {
             view.window_event(event);
+        }
+    }
+
+    pub(crate) fn flush_input(&mut self) {
+        if let Some(view) = self.pageframe.as_mut() {
+            view.flush_input();
         }
     }
 

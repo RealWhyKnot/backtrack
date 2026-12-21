@@ -28,6 +28,7 @@ pub(crate) struct PageView {
     shown: bool,
     minimized: bool,
     cursor: (f64, f64),
+    pending_cursor: Option<(f64, f64)>,
     mods: Modifiers,
     icon: CursorIcon,
     busy: bool,
@@ -201,6 +202,7 @@ impl PageView {
             shown: false,
             minimized: window.is_minimized(),
             cursor: (0.0, 0.0),
+            pending_cursor: None,
             mods: Modifiers::empty(),
             icon: CursorIcon::Default,
             busy: false,
@@ -228,6 +230,7 @@ impl PageView {
 
     pub(crate) fn hide(&mut self) {
         self.shown = false;
+        self.pending_cursor = None;
         self.host.handle_input(HostInputEvent::PointerLeft);
         self.sync_hidden();
     }
@@ -264,7 +267,26 @@ impl PageView {
         self.host.window().request_redraw();
     }
 
+    pub(crate) fn flush_input(&mut self) {
+        if let Some((pos_x, pos_y)) = self.pending_cursor.take()
+            && self.shown
+            && self
+                .host
+                .handle_input(HostInputEvent::PointerMoved { x: pos_x, y: pos_y })
+        {
+            self.host.window().request_redraw();
+        }
+    }
+
     pub(crate) fn window_event(&mut self, event: &WindowEvent<'_>) {
+        if let WindowEvent::CursorMoved { position, .. } = event {
+            self.cursor = (position.x, position.y);
+            if self.shown {
+                self.pending_cursor = Some((position.x, position.y));
+            }
+            return;
+        }
+        self.flush_input();
         let input = match event {
             WindowEvent::Resized(size) => {
                 self.track_minimized(size.width, size.height);
@@ -288,10 +310,6 @@ impl PageView {
                 self.mods = modifiers(*state);
                 Some(HostInputEvent::ModifiersChanged(self.mods))
             }
-            WindowEvent::CursorMoved { position, .. } if !self.shown => {
-                self.cursor = (position.x, position.y);
-                None
-            }
             other if self.shown => self.input(other),
             _ => None,
         };
@@ -306,13 +324,6 @@ impl PageView {
     fn input(&mut self, event: &WindowEvent<'_>) -> Option<HostInputEvent> {
         let (pos_x, pos_y) = self.cursor;
         match event {
-            WindowEvent::CursorMoved { position, .. } => {
-                self.cursor = (position.x, position.y);
-                Some(HostInputEvent::PointerMoved {
-                    x: position.x,
-                    y: position.y,
-                })
-            }
             WindowEvent::CursorLeft { .. } => Some(HostInputEvent::PointerLeft),
             WindowEvent::MouseInput { state, button, .. } => {
                 let button = mouse_button(*button)?;
@@ -356,6 +367,7 @@ impl PageView {
     }
 
     pub(crate) fn pump(&mut self, woken: bool) -> Vec<ViewEvent> {
+        self.flush_input();
         if woken || self.wake_at.is_some_and(|at| at <= Instant::now()) {
             self.wake_at = None;
             if self.host.poll() && self.shown && !self.minimized {
@@ -403,6 +415,7 @@ impl PageView {
     }
 
     pub(crate) fn redraw(&mut self) {
+        self.flush_input();
         if self.shown && !self.minimized {
             self.host.redraw();
         }
