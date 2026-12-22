@@ -23,3 +23,4 @@
 - Fixed stalls during playback and problems converting imported clips.
 - Backtrack now quits cleanly when Windows closes its tray window.
 - Keep single-tag log range as array (be530d4)
+- Stop idle hover redraws in the editor (d4c3342)
