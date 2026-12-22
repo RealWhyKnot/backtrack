@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+_No notable changes yet._
+
+---
+
+## [v2026.12.22.0](https://github.com/RealWhyKnot/backtrack/releases/tag/v2026.12.22.0) - 2026-12-22
+
 ### Added
 
 - Press `Alt+F10` to save the last few minutes of play as an MP4.
