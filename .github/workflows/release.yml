@@ -75,7 +75,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: RealWhyKnot/Pageframe
-          ref: 7277986c9adc612fb031ea5ca23df10e0fd9c09a
+          ref: 1f060e5b621d14d90137444049fcc0d5b2fd8844
           path: pageframe-checkout
           persist-credentials: false
 
