@@ -40,7 +40,7 @@ fn fragmented() -> io::Error {
     )
 }
 
-fn read_moov(file: &mut File) -> io::Result<Vec<u8>> {
+pub(crate) fn read_moov(file: &mut File) -> io::Result<Vec<u8>> {
     let len = file.metadata()?.len();
     let mut pos = 0u64;
     let mut moov = None;
@@ -143,9 +143,9 @@ pub(crate) fn open(path: &Path) -> io::Result<Reader> {
     })
 }
 
-struct Names {
-    hdlr: String,
-    udta: String,
+pub(crate) struct Names {
+    pub(crate) hdlr: String,
+    pub(crate) udta: String,
 }
 
 fn role_from(names: &Names) -> Option<TrackRole> {
@@ -182,7 +182,7 @@ fn field_after_times(body: &[u8]) -> io::Result<u32> {
     cursor.u32()
 }
 
-fn track_names(trak: &[u8], hdlr: &[u8]) -> io::Result<Names> {
+pub(crate) fn track_names(trak: &[u8], hdlr: &[u8]) -> io::Result<Names> {
     let udta = find_path(trak, &[b"udta", b"name"])?
         .map(|name| {
             String::from_utf8_lossy(name)
@@ -338,13 +338,13 @@ fn descriptor(cursor: &mut Cursor) -> io::Result<(u8, usize)> {
     Ok((tag, len))
 }
 
-struct Esds {
-    object_type: u8,
-    avg_bitrate: u32,
-    config: Vec<u8>,
+pub(crate) struct Esds {
+    pub(crate) object_type: u8,
+    pub(crate) avg_bitrate: u32,
+    pub(crate) config: Vec<u8>,
 }
 
-fn parse_esds(body: &[u8]) -> io::Result<Option<Esds>> {
+pub(crate) fn parse_esds(body: &[u8]) -> io::Result<Option<Esds>> {
     let mut cursor = Cursor::new(body);
     cursor.full_header()?;
     let (tag, len) = descriptor(&mut cursor)?;
@@ -392,7 +392,7 @@ fn parse_esds(body: &[u8]) -> io::Result<Option<Esds>> {
     Ok(None)
 }
 
-fn asc_rate(config: &[u8]) -> Option<(u32, u16)> {
+pub(crate) fn asc_rate(config: &[u8]) -> Option<(u32, u16)> {
     const RATES: [u32; 13] = [
         96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350,
     ];

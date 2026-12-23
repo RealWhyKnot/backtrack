@@ -1,7 +1,10 @@
 mod boxes;
 mod plan;
+mod probe;
 mod read;
 mod write;
+
+pub use probe::{AudioProbe, Mp4Probe, probe_mp4};
 
 use std::path::Path;
 
