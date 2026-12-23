@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use bt_num::float_to_int;
 
-use crate::dsp::resample::Resampler;
+use crate::dsp::resample::MonoResampler;
 use crate::engine::StopSignal;
 use crate::source::{Poll, Source};
 
@@ -18,7 +18,7 @@ pub enum TapRead {
 #[derive(Default)]
 pub struct MonoDown {
     rate: u32,
-    resampler: Option<Resampler>,
+    resampler: Option<MonoResampler>,
 }
 
 impl MonoDown {
@@ -30,13 +30,13 @@ impl MonoDown {
             Some(resampler) if self.rate == rate && !discontinuity => resampler,
             slot => {
                 self.rate = rate;
-                slot.insert(Resampler::new(rate, TAP_RATE, 0, 0.0))
+                slot.insert(MonoResampler::new(rate, TAP_RATE))
             }
         };
-        resampler.push(stereo);
-        resampler.pull(|[left, right]| {
-            let mono = f32::midpoint(left, right).clamp(-1.0, 1.0);
-            out.push(float_to_int::<i16, _>(mono * 32767.0));
+        resampler.push_stereo(stereo);
+        resampler.pull(|mono| {
+            let clamped = mono.clamp(-1.0, 1.0);
+            out.push(float_to_int::<i16, _>(clamped * 32767.0));
         });
     }
 }
