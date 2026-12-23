@@ -20,11 +20,43 @@ const PEAK_RATE: u32 = 8000;
 const PEAK_BLOCK: usize = 80;
 const PROXY_HEIGHT: u32 = 720;
 
+pub(crate) fn probe_native(path: &Path) -> Option<MediaInfo> {
+    let mp4 = bt_mux::probe_mp4(path).ok()??;
+    let fps = source_fps(mp4.avg_fps, mp4.declared_fps);
+    let audio = mp4
+        .audio
+        .into_iter()
+        .enumerate()
+        .map(|(idx, stream)| AudioStreamInfo {
+            index: saturate::<u32, _>(idx),
+            codec: stream.codec,
+            channels: stream.channels,
+            sample_rate: stream.sample_rate,
+            title: stream.title,
+        })
+        .collect();
+    Some(MediaInfo {
+        path: path.to_path_buf(),
+        container: container_name("mp4", path),
+        size: mp4.size,
+        duration: mp4.duration,
+        width: mp4.width,
+        height: mp4.height,
+        fps,
+        video_codec: mp4.video_codec,
+        pixel_format: mp4.pixel_format,
+        audio,
+    })
+}
+
 pub(crate) fn probe(ff: &Ffmpeg, path: &Path) -> Result<MediaInfo, String> {
     let meta = std::fs::metadata(path).map_err(|err| {
         tracing::debug!("metadata for {}: {err}", path.display());
         "The file isn't there anymore.".to_string()
     })?;
+    if let Some(info) = probe_native(path) {
+        return Ok(info);
+    }
     let json = output(
         command(&ff.ffprobe)
             .args([
@@ -357,6 +389,16 @@ pub(crate) fn prepare_preview(
     }
 }
 
+pub(crate) fn peaks_native(path: &Path, audio_index: u32, buckets: usize) -> Option<Vec<f32>> {
+    if buckets == 0 {
+        return Some(Vec::new());
+    }
+    if !path.is_file() {
+        return None;
+    }
+    crate::win_media::peaks_native(path, audio_index, buckets)
+}
+
 pub(crate) fn peaks(
     ff: &Ffmpeg,
     path: &Path,
@@ -365,6 +407,9 @@ pub(crate) fn peaks(
 ) -> Result<Vec<f32>, String> {
     if buckets == 0 {
         return Ok(Vec::new());
+    }
+    if let Some(native) = peaks_native(path, audio_index, buckets) {
+        return Ok(native);
     }
     let mut blocks: Vec<u16> = Vec::new();
     let mut block_max = 0u16;
@@ -473,16 +518,32 @@ fn grab(ff: &Ffmpeg, path: &Path, at: f64, width: u32) -> Result<Vec<u8>, String
     output(&mut grab_command(ff, path, at, width), Some(THUMB_TIMEOUT))
 }
 
-pub(crate) fn thumbnail(ff: &Ffmpeg, path: &Path, at: f64, width: u32) -> Result<Vec<u8>, String> {
-    if !path.is_file() {
-        return Err("The file isn't there anymore.".into());
-    }
+fn normalize_thumb_args(at: f64, width: u32) -> (f64, u32) {
     let width = if width == 0 {
         320
     } else {
         width.clamp(16, 7680) & !1
     };
     let at = if at.is_finite() { at.max(0.0) } else { 0.0 };
+    (at, width)
+}
+
+pub(crate) fn thumbnail_native(path: &Path, at: f64, width: u32) -> Option<Vec<u8>> {
+    if !path.is_file() {
+        return None;
+    }
+    let (at, width) = normalize_thumb_args(at, width);
+    crate::win_media::thumbnail_native(path, at, width)
+}
+
+pub(crate) fn thumbnail(ff: &Ffmpeg, path: &Path, at: f64, width: u32) -> Result<Vec<u8>, String> {
+    if !path.is_file() {
+        return Err("The file isn't there anymore.".into());
+    }
+    let (at, width) = normalize_thumb_args(at, width);
+    if let Some(jpeg) = crate::win_media::thumbnail_native(path, at, width) {
+        return Ok(jpeg);
+    }
     let is_jpeg = |bytes: &Vec<u8>| bytes.starts_with(&[0xff, 0xd8]);
     let first = grab(ff, path, at, width);
     if let Ok(jpeg) = &first

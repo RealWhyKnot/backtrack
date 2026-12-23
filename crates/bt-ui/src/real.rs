@@ -2,8 +2,8 @@
 mod convert;
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use bt_audio::Device;
 use bt_core::paths::AppPaths;
@@ -163,11 +163,36 @@ fn text(err: impl std::fmt::Display) -> String {
     err.to_string()
 }
 
-struct FfprobeFacts(Option<Ffmpeg>);
+enum FfmpegSource {
+    Slot(Arc<FfmpegSlot>),
+    Lazy {
+        configured: String,
+        directory: PathBuf,
+        found: OnceLock<Option<Ffmpeg>>,
+    },
+}
+
+impl FfmpegSource {
+    fn get(&self) -> Option<Ffmpeg> {
+        match self {
+            Self::Slot(slot) => slot.get(),
+            Self::Lazy {
+                configured,
+                directory,
+                found,
+            } => found
+                .get_or_init(|| Ffmpeg::locate(configured, directory))
+                .clone(),
+        }
+    }
+}
+
+struct FfprobeFacts(FfmpegSource);
 
 impl Probe for FfprobeFacts {
     fn probe(&self, path: &Path) -> Option<MediaFacts> {
-        let info = bt_editor::probe(self.0.as_ref()?, path).ok()?;
+        let info = bt_editor::probe_native(path)
+            .or_else(|| bt_editor::probe(self.0.get().as_ref()?, path).ok())?;
         Some(MediaFacts {
             duration: info.duration,
             width: info.width,
@@ -214,7 +239,7 @@ impl LibraryApi for RealLibrary {
         self.library.save_project(source, json).map_err(text)
     }
     fn scan(&self, settings: &Settings) -> Result<ScanReport, String> {
-        let probe = FfprobeFacts(self.ffmpeg.get());
+        let probe = FfprobeFacts(FfmpegSource::Slot(Arc::clone(&self.ffmpeg)));
         let watch: Vec<PathBuf> = settings
             .library
             .watch_folders
@@ -256,7 +281,7 @@ impl LibraryApi for RealLibrary {
     ) -> Result<ImportReport, String> {
         let ff = self.ffmpeg.get();
         let converter = FfmpegClipConverter::new(ff.as_ref().map(|found| found.exe.clone()));
-        let probe = FfprobeFacts(ff);
+        let probe = FfprobeFacts(FfmpegSource::Slot(Arc::clone(&self.ffmpeg)));
         let _scanning = self.scanning.lock();
         Runner {
             catalog: &self.library,
@@ -271,10 +296,11 @@ impl LibraryApi for RealLibrary {
 
 #[must_use]
 pub fn media_probe(paths: &AppPaths, settings: &Settings) -> Box<dyn Probe> {
-    Box::new(FfprobeFacts(Ffmpeg::locate(
-        &settings.editor.ffmpeg,
-        &paths.ffmpeg_dir(),
-    )))
+    Box::new(FfprobeFacts(FfmpegSource::Lazy {
+        configured: settings.editor.ffmpeg.clone(),
+        directory: paths.ffmpeg_dir(),
+        found: OnceLock::new(),
+    }))
 }
 
 pub fn prepare_clip(
@@ -374,6 +400,9 @@ impl EditorApi for RealEditor {
     }
 
     fn probe(&self, path: &Path) -> Result<MediaInfo, String> {
+        if let Some(info) = bt_editor::probe_native(path) {
+            return Ok(info);
+        }
         bt_editor::probe(&self.need()?, path)
     }
 
@@ -396,11 +425,17 @@ impl EditorApi for RealEditor {
 
     fn peaks(&self, path: &Path, audio_index: u32, buckets: usize) -> Result<Vec<f32>, String> {
         self.peaks.get_or_decode(path, audio_index, buckets, || {
+            if let Some(native) = bt_editor::peaks_native(path, audio_index, buckets) {
+                return Ok(native);
+            }
             bt_editor::peaks(&self.need()?, path, audio_index, buckets)
         })
     }
 
     fn thumbnail(&self, path: &Path, at: f64, width: u32) -> Result<Vec<u8>, String> {
+        if let Some(native) = bt_editor::thumbnail_native(path, at, width) {
+            return Ok(native);
+        }
         bt_editor::thumbnail(&self.need()?, path, at, width)
     }
 

@@ -15,6 +15,7 @@ mod project;
 mod tracks;
 mod turn;
 pub mod whisper;
+mod win_media;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -289,6 +290,11 @@ pub enum Playback {
     Proxy,
 }
 
+#[must_use]
+pub fn probe_native(path: &Path) -> Option<MediaInfo> {
+    media::probe_native(path)
+}
+
 pub fn probe(ff: &Ffmpeg, path: &Path) -> Result<MediaInfo, String> {
     media::probe(ff, path)
 }
@@ -332,6 +338,11 @@ pub fn prune_previews(cache_dir: &Path, limits: CacheLimits, keep: Option<&Path>
     media_cache::prune_cache(cache_dir, limits, keep, usize::MAX)
 }
 
+#[must_use]
+pub fn peaks_native(path: &Path, audio_index: u32, buckets: usize) -> Option<Vec<f32>> {
+    media::peaks_native(path, audio_index, buckets)
+}
+
 pub fn peaks(
     ff: &Ffmpeg,
     path: &Path,
@@ -339,6 +350,11 @@ pub fn peaks(
     buckets: usize,
 ) -> Result<Vec<f32>, String> {
     media::peaks(ff, path, audio_index, buckets)
+}
+
+#[must_use]
+pub fn thumbnail_native(path: &Path, at: f64, width: u32) -> Option<Vec<u8>> {
+    media::thumbnail_native(path, at, width)
 }
 
 pub fn thumbnail(ff: &Ffmpeg, path: &Path, at: f64, width: u32) -> Result<Vec<u8>, String> {
