@@ -60,6 +60,7 @@ fn bundle(root: &Path, web: &Path, out: &Path) {
             "--splitting",
             "--format=esm",
             "--target=esnext",
+            "--minify",
             "--charset=utf8",
             "--log-level=warning",
         ])

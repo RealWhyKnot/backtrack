@@ -85,6 +85,7 @@ pub(crate) struct AppState {
     pub scanning: AtomicBool,
     pub settings_write: Mutex<()>,
     media: WorkCache<FileStamp, MediaInfo>,
+    clip_paths: Mutex<HashMap<i64, PathBuf>>,
     pub thumbnails: Arc<Semaphore>,
     pub waveforms: Arc<Semaphore>,
     pub fonts: OnceLock<Vec<String>>,
@@ -92,6 +93,7 @@ pub(crate) struct AppState {
 
 const KEEP_FINISHED_JOBS: usize = 32;
 const KEEP_MEDIA_INFO: usize = 64;
+const KEEP_CLIP_PATHS: usize = 512;
 pub(crate) const INTERNAL_ERROR: &str =
     "Backtrack hit an unexpected error and couldn't finish this. Try again.";
 
@@ -143,6 +145,7 @@ impl AppState {
             scanning: AtomicBool::new(false),
             settings_write: Mutex::new(()),
             media: WorkCache::new(KEEP_MEDIA_INFO),
+            clip_paths: Mutex::new(HashMap::new()),
             thumbnails: Arc::new(Semaphore::new(2)),
             waveforms: Arc::new(Semaphore::new(4)),
             fonts: OnceLock::new(),
@@ -156,6 +159,9 @@ impl AppState {
     pub(crate) fn push(&self, event: &Event) {
         if matches!(event, Event::Perf { .. }) {
             return;
+        }
+        if matches!(event, Event::LibraryChanged | Event::ClipSaved { .. }) {
+            self.clip_paths.lock().clear();
         }
         if let Event::Candidates { candidates } = event {
             *self.candidates.lock() = Some(candidates.clone());
@@ -492,6 +498,22 @@ impl AppState {
             stamp.verify()?;
             Ok(info)
         })
+    }
+
+    pub(crate) fn cached_clip_path(&self, id: i64) -> Option<PathBuf> {
+        self.clip_paths.lock().get(&id).cloned()
+    }
+
+    pub(crate) fn cache_clip_path(&self, id: i64, path: PathBuf) {
+        let mut cache = self.clip_paths.lock();
+        if cache.len() >= KEEP_CLIP_PATHS && !cache.contains_key(&id) {
+            cache.clear();
+        }
+        cache.insert(id, path);
+    }
+
+    pub(crate) fn invalidate_clip_path(&self, id: i64) {
+        self.clip_paths.lock().remove(&id);
     }
 
     pub(crate) fn media_url(path: &Path) -> String {

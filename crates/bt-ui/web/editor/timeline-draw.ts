@@ -92,6 +92,7 @@ function drawWave({ ctx, scene, lanes, width, d: delta }: Pane): void {
   const amp = mh / 2 - 2 * delta;
   const barW = Math.max(1, Math.round(delta * 1.5));
   ctx.fillStyle = scene.colors.wave;
+  ctx.beginPath();
   for (let posX = 0; posX < width; posX += barW + 1) {
     const t0 = scene.timeAt(posX);
     const t1 = scene.timeAt(posX + barW);
@@ -101,8 +102,9 @@ function drawWave({ ctx, scene, lanes, width, d: delta }: Pane): void {
     let value = 0;
     for (let index = i0; index < i1; index++) value = Math.max(value, peaks[index] ?? 0);
     const hh = Math.max(delta, value * amp);
-    ctx.fillRect(posX, mid - hh, barW, hh * 2);
+    ctx.rect(posX, mid - hh, barW, hh * 2);
   }
+  ctx.fill();
 }
 
 function drawOutside({ ctx, scene, p: project, lanes, width, height }: Pane): void {

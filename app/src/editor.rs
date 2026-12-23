@@ -463,6 +463,8 @@ pub fn run_editor(
     crate::win::set_app_id(crate::install::APP_USER_MODEL_ID);
     if engine_at_start(page) == Engine::Wry {
         web_runtime().map_err(|failure| failure.at_start())?;
+    } else {
+        pageframe::host::prewarm_gpu();
     }
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let link = link_to_recorder(names, Some(event_loop.create_proxy()))?;

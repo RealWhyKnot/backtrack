@@ -89,8 +89,21 @@ pub(super) async fn clip(
     Path(id): Path<i64>,
     req: Request,
 ) -> Result<Response, ApiError> {
-    let clip = super::library::find(&state, id).await?;
-    serve(clip.path, req).await
+    let path = if let Some(cached) = state.cached_clip_path(id) {
+        cached
+    } else {
+        let clip = super::library::find(&state, id).await?;
+        state.cache_clip_path(id, clip.path.clone());
+        clip.path
+    };
+    let result = serve(path, req).await;
+    if result
+        .as_ref()
+        .is_err_and(|err| err.status == StatusCode::NOT_FOUND)
+    {
+        state.invalidate_clip_path(id);
+    }
+    result
 }
 
 #[derive(Deserialize)]
