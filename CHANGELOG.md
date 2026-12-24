@@ -2,7 +2,12 @@
 
 ## Unreleased
 
-_No notable changes yet._
+### Changed
+
+- Prewarm gpu, cache clip paths and batch ui (2004eba)
+- Gate voice silence and speed up resampler (c465914)
+- Decode peaks and thumbnails in-process (3fbd3af)
+- Probe mp4 metadata natively (37fd036)
 
 ---
 
