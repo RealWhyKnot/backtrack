@@ -27,7 +27,7 @@ const BUFFERS: i32 = 2;
 const MIN_UPDATE_HNS: i64 = 10_000;
 const FORMAT: DirectXPixelFormat = DirectXPixelFormat::B8G8R8A8UIntNormalized;
 const PARKED_INTERVAL: TimeSpan = TimeSpan {
-    Duration: 10_000_000,
+    duration: 10_000_000,
 };
 const ACCESS_WAIT: Duration = Duration::from_secs(5);
 
@@ -153,7 +153,7 @@ static PARKED: Mutex<Option<Live>> = Mutex::new(None);
 
 fn interval() -> TimeSpan {
     TimeSpan {
-        Duration: MIN_UPDATE_HNS,
+        duration: MIN_UPDATE_HNS,
     }
 }
 

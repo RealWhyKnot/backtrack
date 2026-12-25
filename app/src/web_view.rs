@@ -128,7 +128,7 @@ pub(super) fn web_builder(
         web_runtime()?;
         match build_webview(&window, &mut context, url, proxy.clone(), visible) {
             Ok(webview) => Ok(WryPane {
-                _container: WebContainer(webview.hwnd()),
+                _container: WebContainer(HWND(webview.hwnd().0)),
                 webview,
             }),
             Err(failure) => {

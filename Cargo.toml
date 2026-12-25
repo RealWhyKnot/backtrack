@@ -28,28 +28,28 @@ bt-voice = { path = "crates/bt-voice" }
 axum = "0.8.9"
 bytes = "1.12"
 crossbeam-channel = "0.5.17"
-jiff = { version = "1.0.3", default-features = false, features = ["std", "tz-system", "tzdb-bundle-platform"] }
+jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-system", "tzdb-bundle-platform"] }
 num-traits = "0.2.19"
 pageframe = { path = "../Pageframe/crates/pageframe", default-features = false, features = ["gpu", "svg"] }
-parking_lot = "0.12.5"
-rusqlite = { version = "0.42.0", features = ["bundled"] }
+parking_lot = "0.13.0"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.11"
-tao = "0.37"
+tao = "0.38"
 thiserror = "2"
-tokio = { version = "1.53", features = ["rt-multi-thread", "macros", "process", "sync", "time", "net", "io-util", "fs"] }
+tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "process", "sync", "time", "net", "io-util", "fs"] }
 tokio-stream = { version = "0.1.19", features = ["sync"] }
-tracing = { version = "0.1.44", default-features = false, features = ["std"] }
+tracing = { version = "0.1.45", default-features = false, features = ["std"] }
 tracing-log = { version = "0.2", default-features = false, features = ["std", "log-tracer"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std"] }
 tower = { version = "0.5", features = ["util"] }
-tower-http = { version = "0.6.11", features = ["fs"] }
-tray-icon = "0.26"
-ureq = "3.4"
-windows = "0.62"
-windows-core = "0.62"
-wry = "0.57"
+tower-http = { version = "0.7", features = ["fs"] }
+tray-icon = "0.29"
+ureq = "3.6"
+windows = "0.101"
+windows-core = "0.101"
+wry = "0.58"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [workspace.lints.rust]
