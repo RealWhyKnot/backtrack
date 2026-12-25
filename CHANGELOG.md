@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+_No notable changes yet._
+
+---
+
+## [v2026.12.25.0](https://github.com/RealWhyKnot/backtrack/releases/tag/v2026.12.25.0) - 2026-12-25
+
 ### Changed
 
 - Prewarm gpu, cache clip paths and batch ui (2004eba)
