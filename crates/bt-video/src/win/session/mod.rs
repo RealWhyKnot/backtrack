@@ -14,6 +14,7 @@ use parking_lot::Mutex;
 use windows::Win32::Media::MediaFoundation::IMFSample;
 
 use crate::choice::{GpuInventory, Step, cpu_label, hardware_label, plan, vendor_label};
+use crate::hdr::select_capture_format;
 use crate::pacing::{KeyframeGrid, Pacer};
 use crate::packetize::Packetizer;
 use crate::win::WinGpus;
@@ -26,6 +27,7 @@ use crate::win::hardware::{BACKLOG, GpuEncoder, HardwareEncoder};
 use crate::win::mft::hardware_encoders;
 use crate::win::pool::SamplePool;
 use crate::win::sys::{Apartment, Event, MediaFoundation, MmcssTask, TickTimer};
+use crate::win::tonemap::ToneMapper;
 use crate::win::transform::EncoderSetup;
 use crate::{VideoOptions, VideoStats};
 
@@ -372,24 +374,57 @@ fn prepare(
         }
     }
     let pipeline = pipeline.ok_or_else(|| NO_ENCODER.to_string())?;
-    let converter = Converter::new(&pipeline.gpu, source, size, pacer.fps(), pipeline.targets)
-        .map_err(|error| {
-            tracing::warn!("video processor failed: {error}");
-            NO_ENCODER.to_string()
-        })?;
+    let hdr_info = inventory.hdr_info(options.target);
+    let mut tonemapper = if hdr_info.is_hdr {
+        match ToneMapper::new(&pipeline.gpu, hdr_info) {
+            Ok(mapper) => Some(mapper),
+            Err(error) => {
+                tracing::warn!(
+                    "HDR tone mapper setup failed ({error}); falling back to BGRA8 capture"
+                );
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let requested_format = select_capture_format(hdr_info, tonemapper.is_some());
     let capture = Capture::start(
         options.target,
         item,
         &pipeline.gpu.winrt_device,
         options.capture_cursor,
+        requested_format,
     )
     .map_err(|error| {
         tracing::warn!("capture start failed: {error}");
         CANNOT_CAPTURE.to_string()
     })?;
+    if !capture.format.is_hdr() {
+        tonemapper = None;
+    }
+    let converter = Converter::new(
+        &pipeline.gpu,
+        source,
+        size,
+        pacer.fps(),
+        pipeline.targets,
+        tonemapper,
+    )
+    .map_err(|error| {
+        tracing::warn!("video processor failed: {error}");
+        NO_ENCODER.to_string()
+    })?;
     if shared.abandoned.load(Ordering::Acquire) {
         return Err(START_TIMED_OUT.to_string());
     }
+    tracing::info!(
+        "capture format hdr={} display_hdr={} max_nits={:.0} sdr_white_nits={:.0}",
+        capture.format.is_hdr(),
+        hdr_info.is_hdr,
+        hdr_info.max_luminance_nits,
+        hdr_info.sdr_white_nits
+    );
     Ok(Running {
         pipeline,
         capture,
@@ -429,11 +464,12 @@ fn run(
     *shared.stats.lock() = running.pipeline.stats.clone();
     let features = &running.capture.features;
     tracing::info!(
-        "capture border_off={} cursor={} min_interval={} high_resolution_timer={}",
+        "capture border_off={} cursor={} min_interval={} high_resolution_timer={} hdr={}",
         features.border_off,
         features.cursor_setting,
         features.min_interval,
-        timer.high_resolution
+        timer.high_resolution,
+        running.capture.format.is_hdr()
     );
     let _ = ready.send(Ok(()));
     let _mmcss = MmcssTask::join("Capture");

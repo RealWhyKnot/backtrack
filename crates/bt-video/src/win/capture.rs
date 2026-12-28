@@ -19,17 +19,25 @@ use windows::Win32::System::WinRT::Direct3D11::IDirect3DDxgiInterfaceAccess;
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
 use windows::core::{IInspectable, Interface};
 
+use crate::hdr::CaptureFormat;
+
 use crate::Target;
 use crate::win::dxgi::monitor_of;
 use crate::win::sys::Event;
 
 const BUFFERS: i32 = 2;
 const MIN_UPDATE_HNS: i64 = 10_000;
-const FORMAT: DirectXPixelFormat = DirectXPixelFormat::B8G8R8A8UIntNormalized;
 const PARKED_INTERVAL: TimeSpan = TimeSpan {
     duration: 10_000_000,
 };
 const ACCESS_WAIT: Duration = Duration::from_secs(5);
+
+fn pixel_format(format: CaptureFormat) -> DirectXPixelFormat {
+    match format {
+        CaptureFormat::Bgra8Sdr => DirectXPixelFormat::B8G8R8A8UIntNormalized,
+        CaptureFormat::Rgba16FloatHdr => DirectXPixelFormat::R16G16B16A16Float,
+    }
+}
 
 pub(super) fn create_item(target: Target) -> windows::core::Result<GraphicsCaptureItem> {
     let interop = windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
@@ -106,6 +114,7 @@ struct Shared {
     latest: Mutex<Option<Direct3D11CaptureFrame>>,
     sizing: Mutex<Sizing>,
     device: Mutex<AgileDevice>,
+    format: DirectXPixelFormat,
     parked: AtomicBool,
     closed: AtomicBool,
     arrived: AtomicU64,
@@ -138,6 +147,7 @@ pub(super) struct CaptureFeatures {
 
 struct Live {
     target: Target,
+    format: CaptureFormat,
     item: GraphicsCaptureItem,
     pool: Direct3D11CaptureFramePool,
     session: GraphicsCaptureSession,
@@ -170,10 +180,12 @@ impl Live {
         target: Target,
         item: GraphicsCaptureItem,
         device: &IDirect3DDevice,
+        format: CaptureFormat,
     ) -> windows::core::Result<Live> {
         let pool_size = pool_size_of(&item)?;
+        let dx_format = pixel_format(format);
         let pool =
-            Direct3D11CaptureFramePool::CreateFreeThreaded(device, FORMAT, BUFFERS, pool_size)?;
+            Direct3D11CaptureFramePool::CreateFreeThreaded(device, dx_format, BUFFERS, pool_size)?;
         let session = pool.CreateCaptureSession(&item)?;
         let shared = Arc::new(Shared {
             latest: Mutex::new(None),
@@ -182,6 +194,7 @@ impl Live {
                 refused: None,
             }),
             device: Mutex::new(AgileDevice(device.clone())),
+            format: dx_format,
             parked: AtomicBool::new(false),
             closed: AtomicBool::new(false),
             arrived: AtomicU64::new(0),
@@ -207,6 +220,7 @@ impl Live {
         )?;
         Ok(Live {
             target,
+            format,
             item,
             pool,
             session,
@@ -264,9 +278,13 @@ impl Drop for Live {
     }
 }
 
-fn unpark(target: Target, device: &IDirect3DDevice) -> Option<Live> {
+fn unpark(target: Target, device: &IDirect3DDevice, format: CaptureFormat) -> Option<Live> {
     let live = PARKED.lock().take()?;
-    if live.target != target || live.closed() || live.shared.device.lock().0 != *device {
+    if live.target != target
+        || live.format != format
+        || live.closed()
+        || live.shared.device.lock().0 != *device
+    {
         return None;
     }
     live.resume();
@@ -276,6 +294,7 @@ fn unpark(target: Target, device: &IDirect3DDevice) -> Option<Live> {
 pub(super) struct Capture {
     live: Option<Live>,
     pub features: CaptureFeatures,
+    pub format: CaptureFormat,
 }
 
 impl Capture {
@@ -284,19 +303,33 @@ impl Capture {
         item: GraphicsCaptureItem,
         device: &IDirect3DDevice,
         cursor: bool,
+        requested_format: CaptureFormat,
     ) -> windows::core::Result<Capture> {
-        let live = if let Some(live) = unpark(target, device) {
+        let live = if let Some(live) = unpark(target, device, requested_format) {
             live
         } else {
             request_borderless_once();
-            let live = Live::open(target, item, device)?;
-            live.session.StartCapture()?;
-            live
+            match Live::open(target, item.clone(), device, requested_format)
+                .and_then(|opened| opened.session.StartCapture().map(|()| opened))
+            {
+                Ok(opened) => opened,
+                Err(error) if requested_format.is_hdr() => {
+                    tracing::warn!(
+                        "HDR FP16 capture start failed ({error}); falling back to BGRA8"
+                    );
+                    let opened = Live::open(target, item, device, CaptureFormat::Bgra8Sdr)?;
+                    opened.session.StartCapture()?;
+                    opened
+                }
+                Err(error) => return Err(error),
+            }
         };
+        let active_format = live.format;
         let features = live.configure(cursor);
         Ok(Capture {
             live: Some(live),
             features,
+            format: active_format,
         })
     }
 
@@ -365,7 +398,7 @@ fn on_frame(pool: &Direct3D11CaptureFramePool, shared: &Shared) {
         let mut sizing = shared.sizing.lock();
         if sizing.should_recreate(content) {
             let device = shared.device.lock().0.clone();
-            match pool.Recreate(&device, FORMAT, BUFFERS, content) {
+            match pool.Recreate(&device, shared.format, BUFFERS, content) {
                 Ok(()) => {
                     sizing.pool = content;
                     sizing.refused = None;

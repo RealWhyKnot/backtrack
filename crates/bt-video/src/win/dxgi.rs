@@ -1,17 +1,28 @@
 use bt_core::win::until_nul;
 use bt_num::saturate;
-use windows::Win32::Foundation::{HWND, POINT};
+use windows::Win32::Devices::Display::{
+    DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL, DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
+    DISPLAYCONFIG_DEVICE_INFO_HEADER, DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_PATH_INFO,
+    DISPLAYCONFIG_SDR_WHITE_LEVEL, DISPLAYCONFIG_SOURCE_DEVICE_NAME, DisplayConfigGetDeviceInfo,
+    GetDisplayConfigBufferSizes, QDC_ONLY_ACTIVE_PATHS, QueryDisplayConfig,
+};
+use windows::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, HWND, POINT};
+use windows::Win32::Graphics::Dxgi::Common::{
+    DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709, DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020,
+};
 use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, DXGI_ADAPTER_DESC1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIAdapter1,
-    IDXGIFactory1,
+    IDXGIFactory1, IDXGIOutput6,
 };
 use windows::Win32::Graphics::Gdi::{
-    HMONITOR, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint,
-    MonitorFromWindow,
+    GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY, MONITORINFO,
+    MONITORINFOEXW, MonitorFromPoint, MonitorFromWindow,
 };
+use windows::core::Interface;
 
 use crate::Target;
 use crate::choice::{looks_integrated, luid_hex};
+use crate::hdr::{HdrDisplayInfo, sdr_white_nits_from_level};
 
 #[derive(Clone)]
 pub(super) struct DxgiAdapter {
@@ -116,6 +127,126 @@ pub(super) fn adapter_showing(adapters: &[DxgiAdapter], monitor: HMONITOR) -> Op
         }
     }
     None
+}
+
+fn monitor_device_name(monitor: HMONITOR) -> Option<Vec<u16>> {
+    let mut info = MONITORINFOEXW::default();
+    info.monitorInfo.cbSize = saturate::<u32, _>(std::mem::size_of::<MONITORINFOEXW>());
+    // SAFETY: `MONITORINFOEXW` starts with `MONITORINFO` and has `cbSize` set to its full size.
+    let ok = unsafe { GetMonitorInfoW(monitor, (&raw mut info).cast::<MONITORINFO>()) }.as_bool();
+    if !ok {
+        return None;
+    }
+    Some(until_nul(&info.szDevice).to_vec())
+}
+
+fn active_display_paths() -> Option<Vec<DISPLAYCONFIG_PATH_INFO>> {
+    for _ in 0..3 {
+        let mut path_count = 0u32;
+        let mut mode_count = 0u32;
+        // SAFETY: `path_count` and `mode_count` are writable locals.
+        let sizes = unsafe {
+            GetDisplayConfigBufferSizes(
+                QDC_ONLY_ACTIVE_PATHS,
+                &raw mut path_count,
+                &raw mut mode_count,
+            )
+        };
+        if sizes != ERROR_SUCCESS || path_count == 0 {
+            return None;
+        }
+        let mut paths = vec![DISPLAYCONFIG_PATH_INFO::default(); saturate::<usize, _>(path_count)];
+        let mut modes = vec![DISPLAYCONFIG_MODE_INFO::default(); saturate::<usize, _>(mode_count)];
+        // SAFETY: `paths` and `modes` hold at least `path_count` and `mode_count` writable elements.
+        let query = unsafe {
+            QueryDisplayConfig(
+                QDC_ONLY_ACTIVE_PATHS,
+                &raw mut path_count,
+                paths.as_mut_ptr(),
+                &raw mut mode_count,
+                modes.as_mut_ptr(),
+                None,
+            )
+        };
+        if query == ERROR_INSUFFICIENT_BUFFER {
+            continue;
+        }
+        if query != ERROR_SUCCESS {
+            return None;
+        }
+        paths.truncate(saturate::<usize, _>(path_count));
+        return Some(paths);
+    }
+    None
+}
+
+fn sdr_white_nits_for_monitor(monitor: HMONITOR) -> Option<f32> {
+    let device_name = monitor_device_name(monitor)?;
+    let paths = active_display_paths()?;
+    for path in &paths {
+        let mut source = DISPLAYCONFIG_SOURCE_DEVICE_NAME {
+            header: DISPLAYCONFIG_DEVICE_INFO_HEADER {
+                r#type: DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
+                size: saturate::<u32, _>(std::mem::size_of::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>()),
+                adapterId: path.sourceInfo.adapterId,
+                id: path.sourceInfo.id,
+            },
+            ..Default::default()
+        };
+        // SAFETY: `source` starts with a properly sized `DISPLAYCONFIG_DEVICE_INFO_HEADER`.
+        if unsafe { DisplayConfigGetDeviceInfo(&raw mut source.header) } != 0 {
+            continue;
+        }
+        if until_nul(&source.viewGdiDeviceName) != device_name.as_slice() {
+            continue;
+        }
+        let mut white = DISPLAYCONFIG_SDR_WHITE_LEVEL {
+            header: DISPLAYCONFIG_DEVICE_INFO_HEADER {
+                r#type: DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL,
+                size: saturate::<u32, _>(std::mem::size_of::<DISPLAYCONFIG_SDR_WHITE_LEVEL>()),
+                adapterId: path.targetInfo.adapterId,
+                id: path.targetInfo.id,
+            },
+            ..Default::default()
+        };
+        // SAFETY: `white` starts with a properly sized `DISPLAYCONFIG_DEVICE_INFO_HEADER`.
+        if unsafe { DisplayConfigGetDeviceInfo(&raw mut white.header) } == 0 {
+            return sdr_white_nits_from_level(white.SDRWhiteLevel);
+        }
+    }
+    None
+}
+
+pub(super) fn monitor_hdr_info(adapters: &[DxgiAdapter], monitor: HMONITOR) -> HdrDisplayInfo {
+    if monitor.is_invalid() {
+        return HdrDisplayInfo::default();
+    }
+    for entry in adapters {
+        for index in 0.. {
+            // SAFETY: the adapter is live, and an index past the end returns an error.
+            let Ok(output) = (unsafe { entry.adapter.EnumOutputs(index) }) else {
+                break;
+            };
+            let Ok(output6) = output.cast::<IDXGIOutput6>() else {
+                continue;
+            };
+            // SAFETY: `output6` is a live DXGI output interface.
+            if let Ok(desc) = unsafe { output6.GetDesc1() }
+                && desc.Monitor == monitor
+            {
+                if matches!(
+                    desc.ColorSpace,
+                    DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020
+                        | DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709
+                ) {
+                    let sdr_white = sdr_white_nits_for_monitor(monitor).unwrap_or(200.0);
+                    return HdrDisplayInfo::hdr(desc.MaxLuminance, sdr_white);
+                }
+                return HdrDisplayInfo::default();
+            }
+        }
+    }
+    HdrDisplayInfo::default()
 }
 
 pub(crate) struct MemoryWatch {

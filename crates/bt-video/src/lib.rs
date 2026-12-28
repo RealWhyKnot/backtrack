@@ -2,6 +2,7 @@ mod annexb;
 mod bitstream;
 mod choice;
 mod codec_config;
+mod hdr;
 mod letterbox;
 mod pacing;
 mod packetize;

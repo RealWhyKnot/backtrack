@@ -8,6 +8,7 @@ mod mft;
 mod pool;
 mod session;
 mod sys;
+mod tonemap;
 mod transform;
 
 use crate::choice::GpuInventory;
@@ -25,6 +26,10 @@ impl WinGpus {
         WinGpus {
             list: dxgi::adapter_list(),
         }
+    }
+
+    pub(super) fn hdr_info(&self, target: Target) -> crate::hdr::HdrDisplayInfo {
+        dxgi::monitor_hdr_info(&self.list, dxgi::monitor_of(target))
     }
 }
 

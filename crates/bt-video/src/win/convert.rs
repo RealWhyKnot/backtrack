@@ -17,12 +17,14 @@ use windows::Win32::Graphics::Direct3D11::{
 };
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709, DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709,
-    DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_NV12, DXGI_RATIONAL, DXGI_SAMPLE_DESC,
+    DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_NV12, DXGI_FORMAT_R16G16B16A16_FLOAT,
+    DXGI_RATIONAL, DXGI_SAMPLE_DESC,
 };
 use windows::core::Interface;
 
 use crate::letterbox::{Rect, letterbox};
 use crate::win::device::Gpu;
+use crate::win::tonemap::ToneMapper;
 
 const VIEW_CACHE: usize = 8;
 
@@ -38,6 +40,7 @@ pub(super) struct Converter {
     outputs: Vec<(usize, u32, ID3D11Texture2D, ID3D11VideoProcessorOutputView)>,
     output_limit: usize,
     last_rects: Option<((u32, u32), Rect)>,
+    tonemapper: Option<ToneMapper>,
 }
 
 fn rect(bounds: Rect) -> RECT {
@@ -49,11 +52,11 @@ fn rect(bounds: Rect) -> RECT {
     }
 }
 
-fn texture_size(texture: &ID3D11Texture2D) -> (u32, u32, u32) {
+fn texture_info(texture: &ID3D11Texture2D) -> (u32, u32, u32, DXGI_FORMAT) {
     let mut desc = D3D11_TEXTURE2D_DESC::default();
     // SAFETY: `desc` is a writable local.
     unsafe { texture.GetDesc(&raw mut desc) };
-    (desc.Width, desc.Height, desc.ArraySize)
+    (desc.Width, desc.Height, desc.ArraySize, desc.Format)
 }
 
 fn build(
@@ -102,6 +105,7 @@ impl Converter {
         output: (u32, u32),
         fps: u32,
         targets: usize,
+        tonemapper: Option<ToneMapper>,
     ) -> windows::core::Result<Converter> {
         let (enumerator, processor) = build(&gpu.video_device, input, output, fps)?;
         let converter = Converter {
@@ -116,6 +120,7 @@ impl Converter {
             outputs: Vec::new(),
             output_limit: targets.max(VIEW_CACHE),
             last_rects: None,
+            tonemapper,
         };
         converter.configure_fixed_state();
         Ok(converter)
@@ -204,7 +209,7 @@ impl Converter {
         {
             return Ok(view.clone());
         }
-        let (_, _, array_size) = texture_size(texture);
+        let (_, _, array_size, _) = texture_info(texture);
         let desc = if array_size > 1 {
             D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC {
                 ViewDimension: D3D11_VPOV_DIMENSION_TEXTURE2DARRAY,
@@ -250,7 +255,16 @@ impl Converter {
         target: &ID3D11Texture2D,
         subresource: u32,
     ) -> windows::core::Result<()> {
-        let (tex_w, tex_h, _) = texture_size(source);
+        let (tex_w, tex_h, _, tex_format) = texture_info(source);
+        let mapped = if tex_format == DXGI_FORMAT_R16G16B16A16_FLOAT {
+            let mapper = self.tonemapper.as_mut().ok_or_else(|| {
+                windows::core::Error::from_hresult(windows::Win32::Foundation::E_NOTIMPL)
+            })?;
+            Some(mapper.run(source, (tex_w, tex_h))?)
+        } else {
+            None
+        };
+        let vp_source = mapped.as_ref().unwrap_or(source);
         if (tex_w, tex_h) != self.input_size {
             let (enumerator, processor) = build(
                 &self.video_device,
@@ -267,7 +281,7 @@ impl Converter {
             self.configure_fixed_state();
         }
         let visible = (content.0.min(tex_w).max(1), content.1.min(tex_h).max(1));
-        let input_view = self.input_view(source)?;
+        let input_view = self.input_view(vp_source)?;
         let output_view = self.output_view(target, subresource)?;
         if self.last_rects.map(|(size, _)| size) != Some(visible) {
             let dest = letterbox(visible.0, visible.1, self.output_size.0, self.output_size.1);
