@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-_No notable changes yet._
+### Added
+
+- Add hdr capture path to bt-video (a5af0b7)
 
 ---
 
