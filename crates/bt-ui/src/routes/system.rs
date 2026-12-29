@@ -171,6 +171,12 @@ pub(super) async fn reveal(state: Shared, Json(body): Json<RevealBody>) -> Reply
     Ok(empty())
 }
 
+pub(super) async fn open_support(state: Shared) -> Reply {
+    let system = Arc::clone(&state.backends.system);
+    blocking(move || system.open_support()).await?;
+    Ok(empty())
+}
+
 pub(super) async fn ffmpeg(state: Shared) -> Reply {
     let status = super::ffmpeg_status(&state.0).await?;
     let downloading = state.running_job(JobKind::Ffmpeg);

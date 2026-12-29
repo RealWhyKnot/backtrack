@@ -152,6 +152,9 @@ pub trait SystemInfo: Send + Sync + 'static {
         self.pick(request).into_iter().collect()
     }
     fn reveal(&self, path: &Path) -> Result<(), String>;
+    fn open_support(&self) -> Result<(), String> {
+        Ok(())
+    }
     fn voice(&self) -> VoiceStatus;
     fn download_voice(
         &self,

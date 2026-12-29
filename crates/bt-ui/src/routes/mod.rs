@@ -112,6 +112,7 @@ pub(crate) fn router(state: Arc<AppState>) -> Router {
         .route("/api/fonts", get(system::fonts))
         .route("/api/dialog", post(system::dialog))
         .route("/api/reveal", post(system::reveal))
+        .route("/api/support", post(system::open_support))
         .route("/api/ffmpeg", get(system::ffmpeg))
         .route("/api/ffmpeg/download", post(system::download_ffmpeg))
         .route("/api/voice", get(system::voice))

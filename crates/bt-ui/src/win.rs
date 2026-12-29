@@ -23,6 +23,40 @@ pub fn random_bytes(out: &mut [u8]) -> Result<(), String> {
         .map_err(|e| format!("Couldn't read /dev/urandom: {e}"))
 }
 
+pub(crate) const SUPPORT_URL: &str = "https://whyknot.dev/supporters";
+
+#[cfg(windows)]
+pub(crate) fn open_support() -> Result<(), String> {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::PCWSTR;
+
+    let verb: Vec<u16> = OsStr::new("open").encode_wide().chain([0]).collect();
+    let target: Vec<u16> = OsStr::new(SUPPORT_URL).encode_wide().chain([0]).collect();
+    // SAFETY: `verb` and `target` are NUL-terminated UTF-16 strings kept alive for the call.
+    let handle = unsafe {
+        ShellExecuteW(
+            None,
+            PCWSTR(verb.as_ptr()),
+            PCWSTR(target.as_ptr()),
+            None,
+            None,
+            SW_SHOWNORMAL,
+        )
+    };
+    if handle.0.addr() <= 32 {
+        return Err("Couldn't open your browser.".into());
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub(crate) fn open_support() -> Result<(), String> {
+    Err("Opening links isn't supported on this system.".into())
+}
+
 pub(crate) fn reveal(path: &Path) -> Result<(), String> {
     if !path.exists() {
         return Err("That file isn't there anymore.".into());

@@ -51,8 +51,14 @@ export function updates({ section, group, checkField, segField, row, version }: 
       void send("/api/update/check").catch(warn);
     },
   });
+  const supportButton = button("Support", {
+    title: "After you support me on Patreon, you can choose to show your display name and tier on my sites.",
+    onclick: () => {
+      void send("/api/support").catch(warn);
+    },
+  });
   const versionLabel = elem("div", { class: "label", id: "f-updates-version-label" }, "Version");
-  const versionActions = elem("div", { class: "update-line", role: "group", "aria-labelledby": versionLabel.id }, checkButton);
+  const versionActions = elem("div", { class: "update-line", role: "group", "aria-labelledby": versionLabel.id }, checkButton, supportButton);
   const versionRow = row(versionLabel, versionActions, versionText, null, { below: stateText });
 
   const bannerTitle = elem("h3");

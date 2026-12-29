@@ -572,6 +572,9 @@ impl SystemInfo for RealSystem {
     fn reveal(&self, path: &Path) -> Result<(), String> {
         crate::win::reveal(path)
     }
+    fn open_support(&self) -> Result<(), String> {
+        crate::win::open_support()
+    }
     fn voice(&self) -> VoiceStatus {
         VoiceStatus {
             ready: bt_voice::locate(&self.voice_dir).is_some(),
