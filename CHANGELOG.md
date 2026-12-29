@@ -5,6 +5,7 @@
 ### Added
 
 - Add hdr capture path to bt-video (a5af0b7)
+- Add support link in updates settings (926659e)
 
 ---
 
