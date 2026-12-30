@@ -9,12 +9,15 @@ use pageframe::host::{
     ColorScheme, CursorIcon as PageCursor, HostConfig, HostEvent, HostInputEvent, PageframeHost,
     Url,
 };
-use tao::dpi::LogicalPosition;
-use tao::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
+use tao::dpi::{LogicalPosition, PhysicalPosition};
+use tao::event::{ElementState, MouseButton, MouseScrollDelta, Touch, TouchPhase, WindowEvent};
 use tao::keyboard::{Key as TaoKey, KeyCode, KeyLocation, ModifiersState};
 use tao::window::{CursorIcon, Window};
 
+#[path = "page_buttons.rs"]
+mod page_buttons;
 use crate::surface::{set_hash_script, url_hash};
+pub(crate) use page_buttons::PageButtons;
 
 pub(crate) enum ViewEvent {
     Blocked(Url),
@@ -29,6 +32,8 @@ pub(crate) struct PageView {
     minimized: bool,
     cursor: (f64, f64),
     pending_cursor: Option<(f64, f64)>,
+    buttons: PageButtons,
+    primary: Option<Primary>,
     mods: Modifiers,
     icon: CursorIcon,
     busy: bool,
@@ -40,6 +45,14 @@ pub(crate) struct PageView {
 enum FileDrop {
     Idle,
     Armed,
+}
+
+enum Primary {
+    Mouse,
+    Contact {
+        id: u64,
+        tap: Option<PhysicalPosition<f64>>,
+    },
 }
 
 #[must_use]
@@ -175,6 +188,7 @@ fn key_event(event: &tao::event::KeyEvent, mods: Modifiers) -> HostInputEvent {
 impl PageView {
     pub(crate) fn open(
         window: &Arc<Window>,
+        mut buttons: PageButtons,
         url: &str,
         wake: impl Fn() + Send + Sync + 'static,
         on_post: impl FnMut(&str) + 'static,
@@ -197,12 +211,15 @@ impl PageView {
             return Err(String::from("the Pageframe GPU surface didn't start"));
         }
         host.session_mut().on_post_message(on_post);
+        buttons.register(window);
         let mut view = PageView {
             host,
             shown: false,
             minimized: window.is_minimized(),
             cursor: (0.0, 0.0),
             pending_cursor: None,
+            buttons,
+            primary: None,
             mods: Modifiers::empty(),
             icon: CursorIcon::Default,
             busy: false,
@@ -231,6 +248,7 @@ impl PageView {
     pub(crate) fn hide(&mut self) {
         self.shown = false;
         self.pending_cursor = None;
+        self.cancel_press();
         self.host.handle_input(HostInputEvent::PointerLeft);
         self.sync_hidden();
     }
@@ -281,12 +299,15 @@ impl PageView {
     pub(crate) fn window_event(&mut self, event: &WindowEvent<'_>) {
         if let WindowEvent::CursorMoved { position, .. } = event {
             self.cursor = (position.x, position.y);
-            if self.shown {
+            if self.shown && !matches!(self.primary, Some(Primary::Contact { .. })) {
                 self.pending_cursor = Some((position.x, position.y));
             }
             return;
         }
         self.flush_input();
+        if matches!(event, WindowEvent::Focused(false)) {
+            self.cancel_press();
+        }
         let input = match event {
             WindowEvent::Resized(size) => {
                 self.track_minimized(size.width, size.height);
@@ -321,11 +342,86 @@ impl PageView {
         }
     }
 
+    fn cancel_press(&mut self) {
+        if self.primary.take().is_some() {
+            self.host.handle_input(HostInputEvent::PointerLeft);
+            self.host.handle_input(HostInputEvent::PointerUp {
+                x: -1.0,
+                y: -1.0,
+                button: MouseEventButton::Main,
+            });
+        }
+    }
+
+    fn contact(&mut self, touch: &Touch) -> Option<HostInputEvent> {
+        let pos = touch.location;
+        if self.primary.is_none() && touch.phase == TouchPhase::Started {
+            self.primary = Some(Primary::Contact {
+                id: touch.id,
+                tap: Some(pos),
+            });
+            return Some(HostInputEvent::PointerDown {
+                x: pos.x,
+                y: pos.y,
+                button: MouseEventButton::Main,
+            });
+        }
+        let Some(Primary::Contact { id, tap }) = &mut self.primary else {
+            return None;
+        };
+        if touch.id != *id {
+            return None;
+        }
+        if tap.is_some_and(|start| {
+            (pos.x - start.x).hypot(pos.y - start.y) > 5.0 * self.host.session().scale_factor()
+        }) {
+            *tap = None;
+        }
+        match touch.phase {
+            TouchPhase::Moved if tap.is_none() => {
+                Some(HostInputEvent::PointerMoved { x: pos.x, y: pos.y })
+            }
+            TouchPhase::Ended => {
+                let pos = tap.unwrap_or(pos);
+                self.primary = None;
+                Some(HostInputEvent::PointerUp {
+                    x: pos.x,
+                    y: pos.y,
+                    button: MouseEventButton::Main,
+                })
+            }
+            TouchPhase::Cancelled => {
+                self.cancel_press();
+                Some(HostInputEvent::PointerLeft)
+            }
+            _ => None,
+        }
+    }
+
     fn input(&mut self, event: &WindowEvent<'_>) -> Option<HostInputEvent> {
         let (pos_x, pos_y) = self.cursor;
         match event {
+            WindowEvent::Touch(touch) => self.contact(touch),
+            WindowEvent::CursorLeft { .. }
+                if matches!(self.primary, Some(Primary::Contact { .. })) =>
+            {
+                None
+            }
             WindowEvent::CursorLeft { .. } => Some(HostInputEvent::PointerLeft),
             WindowEvent::MouseInput { state, button, .. } => {
+                let (pos_x, pos_y) =
+                    self.buttons
+                        .position(self.host.window(), *button, *state, self.cursor)?;
+                if matches!(self.primary, Some(Primary::Contact { .. })) {
+                    return None;
+                }
+                self.cursor = (pos_x, pos_y);
+                if *button == MouseButton::Left {
+                    if *state == ElementState::Released && self.primary.is_none() {
+                        return None;
+                    }
+                    self.primary = (*state == ElementState::Pressed).then_some(Primary::Mouse);
+                }
                 let button = mouse_button(*button)?;
                 Some(match state {
                     ElementState::Released => HostInputEvent::PointerUp {

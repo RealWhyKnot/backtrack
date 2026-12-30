@@ -21,7 +21,7 @@ use wry::WebContext;
 
 use crate::instance::{Claim, Instance, Names, claim};
 use crate::launch::open_command;
-use crate::page_view::PageView;
+use crate::page_view::{PageButtons, PageView};
 use crate::pipe_client::{self, PipeLink};
 use crate::pipe_server::PipeServer;
 use crate::surface::{
@@ -247,6 +247,7 @@ fn open_window(
 
 fn open_pages(
     window: &Arc<Window>,
+    buttons: PageButtons,
     url: &str,
     proxy: &EventLoopProxy<UserEvent>,
 ) -> Option<PageView> {
@@ -255,6 +256,7 @@ fn open_pages(
     let posts = proxy.clone();
     PageView::open(
         window,
+        buttons,
         url,
         move || {
             if !wake_pending.swap(true, Ordering::AcqRel) {
@@ -319,6 +321,7 @@ fn stop_all(running: Running) {
 
 fn open_surfaces(
     window: &Arc<Window>,
+    buttons: PageButtons,
     context: WebContext,
     start_url: &str,
     library_url: &str,
@@ -330,7 +333,7 @@ fn open_surfaces(
         Engine::Pageframe => pageframe_copy,
         Engine::Wry => without_notices(&pageframe_copy),
     };
-    let pages = open_pages(window, &pageframe_copy, proxy);
+    let pages = open_pages(window, buttons, &pageframe_copy, proxy);
     let surfaces = Surfaces::new(
         pages,
         start_hash,
@@ -466,7 +469,9 @@ pub fn run_editor(
     } else {
         pageframe::host::prewarm_gpu();
     }
-    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    let mut builder = EventLoopBuilder::<UserEvent>::with_user_event();
+    let buttons = PageButtons::listen(&mut builder);
+    let event_loop = builder.build();
     let link = link_to_recorder(names, Some(event_loop.create_proxy()))?;
     let server = bt_ui::Server::start(bt_ui::UiOptions {
         paths: paths.clone(),
@@ -481,6 +486,7 @@ pub fn run_editor(
 
     let surfaces = open_surfaces(
         &window,
+        buttons,
         WebContext::new(Some(paths.webview())),
         &server.url(page, file.as_ref()),
         &server.url(Page::Library, None),
