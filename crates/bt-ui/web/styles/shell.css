@@ -3,7 +3,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 0 var(--gutter);
+  padding-inline: max(var(--gutter), calc((100% - var(--workspace-width)) / 2 + var(--gutter)));
   background: var(--panel);
   border-bottom: 1px solid var(--line);
   min-width: 0;

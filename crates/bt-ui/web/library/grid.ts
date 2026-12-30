@@ -4,6 +4,8 @@ import type { LibraryState } from "./state.ts";
 
 const GAP = 16;
 const MIN_CARD = 248;
+const MAX_LEAD_WIDTH = 672;
+const MAX_COLUMNS = 8;
 const OVERSCAN = 600;
 const MORE_HEIGHT = 66;
 
@@ -112,7 +114,7 @@ export function clipGrid({ state, card, empty, more, release, rendered }: GridOp
     measuredWidth = width;
     const isList = scroller.dataset["layout"] === "list";
     gap = isList ? 4 : GAP;
-    cols = isList ? 1 : Math.max(1, Math.floor((width + GAP) / (MIN_CARD + GAP)));
+    cols = isList ? 1 : Math.min(MAX_COLUMNS, Math.max(1, Math.floor((width + GAP) / (MIN_CARD + GAP))));
     const first = state.clips[0];
     if (!first) return;
     const cardEl = card(first, -1);
@@ -125,7 +127,9 @@ export function clipGrid({ state, card, empty, more, release, rendered }: GridOp
   }
 
   function leadColumns(start: number, count: number): number {
-    return start === 0 && state.sort === "newest" ? count : cols;
+    if (start !== 0 || state.sort !== "newest") return cols;
+    if (count === 1) return 1;
+    return Math.max(count, Math.ceil((measuredWidth + GAP) / (MAX_LEAD_WIDTH + GAP)));
   }
 
   function layout(): void {
@@ -148,7 +152,7 @@ export function clipGrid({ state, card, empty, more, release, rendered }: GridOp
         for (let key = 0; key < count; key++) clipRow[index + idx + key] = rows.length;
         const columns = leadColumns(index + idx, count);
         const extraWidth = (measuredWidth + GAP) * (1 / columns - 1 / cols);
-        const height = columns > 1 ? cardH + Math.min(96, (extraWidth * 9) / 16) : cardH;
+        const height = columns > 1 ? cardH + (extraWidth * 9) / 16 : cardH;
         rows.push({ kind: "cards", top: posY, h: height, head, next: -1, start: index + idx, n: count });
         posY += height;
       }

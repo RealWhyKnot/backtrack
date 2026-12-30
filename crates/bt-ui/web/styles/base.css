@@ -30,6 +30,7 @@
   --radius: 6px;
   --top: 56px;
   --gutter: 24px;
+  --workspace-width: clamp(1920px, 186vh, 3072px);
   --thumb-radius: 10px;
   --control: 32px;
   --selection-space: 72px;
@@ -97,6 +98,16 @@
   :root {
     --gutter: 16px;
     --top: 48px;
+  }
+}
+
+@media (width >= 2100px) and (height >= 960px) {
+  :root {
+    --control: 36px;
+    --top: 64px;
+    --gutter: 32px;
+
+    font-size: 1.125rem;
   }
 }
 

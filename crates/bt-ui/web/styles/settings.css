@@ -1,5 +1,7 @@
 .settings {
   height: 100%;
+  width: min(100%, calc(var(--column-width, 880px) + 304px));
+  margin-inline: auto;
   display: grid;
   grid-template-columns: 216px minmax(0, 1fr);
   min-height: 0;
@@ -22,10 +24,18 @@
 }
 
 .set-col {
-  max-width: 880px;
+  max-width: var(--column-width, 880px);
   margin-inline: auto;
   min-width: 0;
   padding-bottom: var(--tail-space, 0);
+}
+
+@media (width >= 2100px) {
+  .settings {
+    --column-width: 960px;
+
+    grid-template-columns: 232px minmax(0, 1fr);
+  }
 }
 
 .set-section + .set-section {

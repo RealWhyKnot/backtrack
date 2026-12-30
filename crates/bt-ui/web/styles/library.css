@@ -127,6 +127,10 @@
   align-items: start;
 }
 
+.vrow.solo {
+  max-width: 1280px;
+}
+
 .vrow.group-head {
   position: absolute;
 }
@@ -192,6 +196,12 @@
 
 .lib-page {
   position: relative;
+  width: min(100%, var(--workspace-width));
+  margin-inline: auto;
+}
+
+.lib-page:has(.lib-scroll[data-layout="list"]) {
+  max-width: 1600px;
 }
 
 .selbar {
@@ -224,6 +234,8 @@
 
 .lib-scroll:has(> .lib-empty) {
   padding-bottom: 24px;
+  display: flex;
+  flex-direction: column;
 }
 
 .lib-page:has(.selbar:not([hidden])) .lib-scroll {
@@ -231,8 +243,9 @@
 }
 
 .lib-empty {
-  min-height: 100%;
-  justify-content: center;
+  width: min(100%, 440px);
+  margin: auto;
+  flex: none;
   padding: 24px;
 }
 

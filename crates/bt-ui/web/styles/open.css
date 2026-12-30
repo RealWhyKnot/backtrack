@@ -6,7 +6,7 @@
 }
 
 .open-content {
-  width: min(100%, 1000px);
+  width: min(100%, clamp(1000px, 120vh, 1760px));
   min-width: 0;
   margin: auto;
 }
@@ -57,7 +57,7 @@
 .recent.with-lead {
   grid-template-columns: minmax(0, 1.35fr) minmax(296px, 1fr);
   grid-template-rows: repeat(4, minmax(0, 1fr));
-  height: clamp(248px, 45vh, 384px);
+  height: clamp(248px, 45vh, 620px);
   gap: 8px 24px;
 }
 
@@ -122,9 +122,11 @@
 
 .with-lead .item:first-child {
   grid-row: 1 / -1;
+  max-width: none;
 }
 
 .with-lead .item:not(:first-child) {
+  max-width: none;
   grid-template-columns: 32% minmax(0, 1fr) 24px;
   grid-template-rows: 100%;
 }

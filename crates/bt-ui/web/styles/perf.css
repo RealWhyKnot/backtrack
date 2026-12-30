@@ -6,7 +6,7 @@
 }
 
 .perf-col {
-  max-width: 1240px;
+  max-width: clamp(1240px, 136vh, 1920px);
   margin: 0 auto;
   min-width: 0;
   display: flex;
@@ -504,11 +504,11 @@
   }
 
   .perf-water {
-    height: 216px;
+    height: clamp(216px, 22vh, 348px);
   }
 
   .perf-tape {
-    height: 88px;
+    height: clamp(88px, 10vh, 148px);
   }
 
   .perf-log {

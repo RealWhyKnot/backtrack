@@ -112,16 +112,11 @@ export function editorSection({ s: settings, update, refreshers, alive, section,
     group(
       "ffmpeg",
       row(elem("div", { class: "label" }, "Status"), ffState, ffHelp, null),
-      belowField(
-        "Location",
-        ffmpegPath.path,
-        pathRow(ffmpegPath, "program", "Find it automatically"),
-        "Leave empty to use the copy Backtrack downloads or one on your PATH."
-      )
+      belowField("Location", ffmpegPath.path, pathRow(ffmpegPath, "program", "Find it automatically"), "Leave blank to find ffmpeg automatically.")
     ),
     group(
       "New clips",
-      segField("Export with", ref("editor", "export_device"), DEVICES, "The default for new exports. You can change it for each export."),
+      segField("Export with", ref("editor", "export_device"), DEVICES, "You can change this for each export."),
       field("Fade new clips", fadeIn.path, fadeRow, "Fade from and to black. 0 means no fade.", { group: true, extraPaths: [fadeOut.path] }),
       checkField("Snap to quiet moments", ref("editor", "snap_to_quiet"), "Trim handles stick to pauses in the sound.")
     )
