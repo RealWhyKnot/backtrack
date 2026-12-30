@@ -3,7 +3,8 @@ use std::path::PathBuf;
 
 use bt_num::saturate;
 
-use super::num;
+use super::gain::{SAMPLE_RATE, range_filter};
+use super::{Setup, num};
 use crate::project::span_len;
 use crate::{MediaInfo, Overlay, Project, Span};
 
@@ -194,12 +195,9 @@ fn overlay_layers(graph: &mut Vec<String>, layers: &[Layer], (ow, oh): (u32, u32
 
 const LIMITER: &str = "alimiter=limit=1:level=0:latency=1";
 
-pub(super) fn audio_graph(
-    project: &Project,
-    tracks: &[Track],
-    rel: &[Span],
-    total: f64,
-) -> Vec<String> {
+pub(super) fn audio_graph(setup: &Setup<'_>, tracks: &[Track]) -> Vec<String> {
+    let project = setup.project;
+    let total = setup.total;
     let mut graph = Vec::new();
     let fades = fades(project, "afade", total);
     let direct = tracks.len() == 1 && fades.is_empty() && project.normal_speed();
@@ -209,7 +207,7 @@ pub(super) fn audio_graph(
         } else {
             format!("a{track_idx}")
         };
-        audio_track(&mut graph, track_idx, track, rel, &label);
+        audio_track(&mut graph, track_idx, track, setup, &label);
     }
     if direct || tracks.is_empty() {
         return graph;
@@ -241,7 +239,14 @@ pub(super) fn audio_graph(
     graph
 }
 
-fn audio_track(graph: &mut Vec<String>, track_idx: usize, track: Track, rel: &[Span], label: &str) {
+fn audio_track(
+    graph: &mut Vec<String>,
+    track_idx: usize,
+    track: Track,
+    setup: &Setup<'_>,
+    label: &str,
+) {
+    let rel = &setup.rel;
     let count = rel.len();
     let upmix = if track.mono {
         "pan=stereo|c0=c0|c1=c0,"
@@ -249,9 +254,12 @@ fn audio_track(graph: &mut Vec<String>, track_idx: usize, track: Track, rel: &[S
         ""
     };
     let mut head = format!(
-        "[0:a:{}]aresample=48000:async=1:first_pts=0,{upmix}aformat=sample_fmts=fltp:channel_layouts=stereo",
+        "[0:a:{}]aresample={SAMPLE_RATE}:async=1:first_pts=0,{upmix}aformat=sample_fmts=fltp:channel_layouts=stereo",
         track.index
     );
+    if let Some(filter) = range_filter(&setup.project.audio_ranges, track.index, &setup.kept) {
+        head.push_str(&filter);
+    }
     if (track.volume - 1.0).abs() > 1e-6 {
         let _ = write!(head, ",volume={}", num(f64::from(track.volume)));
     }

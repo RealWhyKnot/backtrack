@@ -49,7 +49,7 @@ pub(super) fn video(
     let (rate_ctl, audio_kbps) = rate_control(output, setup.total, has_audio)?;
     let inputs = setup.inputs(&layers);
     let video = picture(setup, &geo, &layers);
-    let audio = audio_graph(project, &tracks, &setup.rel, setup.total);
+    let audio = audio_graph(setup, &tracks);
     let log = two_pass(encoder, rate_ctl).then(|| files.pass_log(encoder));
 
     let mut passes = Vec::new();
@@ -140,7 +140,7 @@ pub(super) fn audio(
     if tracks.is_empty() {
         return Err(NO_SOUND.into());
     }
-    let graph = audio_graph(project, &tracks, &setup.rel, setup.total);
+    let graph = audio_graph(setup, &tracks);
     let mut pass = progress_head();
     pass.extend(setup.inputs(&[]));
     pass.extend(files.graph_args("final", &graph));

@@ -476,6 +476,11 @@ pub(super) async fn export(state: Shared, Json(body): Json<ExportBody>) -> Reply
 
 pub(super) async fn fast_trim(state: Shared, Json(body): Json<ProjectBody>) -> Reply {
     let project = read_project(body.project).await?;
+    if project.has_audio_edits() {
+        return Err(ApiError::bad(
+            "Turn off Fast trim to keep your audio edits.",
+        ));
+    }
     let output = output_path(&state.0, &project);
     check_output(&project.source, &output, OutFormat::Mp4, body.overwrite).await?;
     let editor = Arc::clone(&state.backends.editor);

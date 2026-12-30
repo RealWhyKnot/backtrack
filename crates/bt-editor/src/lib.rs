@@ -144,6 +144,18 @@ impl Default for AudioEdit {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AudioRange {
+    pub track: u32,
+    pub start: f64,
+    pub end: f64,
+    pub volume: f32,
+    #[serde(default)]
+    pub fade_down: f64,
+    #[serde(default)]
+    pub fade_up: f64,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OutCodec {
@@ -209,6 +221,7 @@ pub struct Project {
     pub zoom: Vec<ZoomKey>,
     pub texts: Vec<TextLayer>,
     pub audio: Vec<AudioEdit>,
+    pub audio_ranges: Vec<AudioRange>,
     pub fade_in: f64,
     pub fade_out: f64,
     pub output: Output,
@@ -229,6 +242,7 @@ impl Default for Project {
             zoom: Vec::new(),
             texts: Vec::new(),
             audio: Vec::new(),
+            audio_ranges: Vec::new(),
             fade_in: 0.0,
             fade_out: 0.0,
             output: Output::default(),

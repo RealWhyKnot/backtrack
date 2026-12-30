@@ -2,8 +2,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::Json;
-use bt_editor::Span;
 use bt_editor::whisper::{Gpu, Hardware, Line, Model, Pick, build_for};
+use bt_editor::{AudioRange, Span};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -122,6 +122,8 @@ pub(super) struct MakeBody {
     path: PathBuf,
     model: Model,
     tracks: Vec<u32>,
+    #[serde(default)]
+    audio_ranges: Vec<AudioRange>,
     start: f64,
     end: f64,
 }
@@ -153,6 +155,7 @@ pub(super) async fn make(state: Shared, Json(body): Json<MakeBody>) -> Reply {
     }
     check_video(&body.path).await?;
     let info = media_info(&state.0, &body.path).await?;
+    AudioRange::validate_all(&body.audio_ranges, &info).map_err(ApiError::bad)?;
     let machine = machine(&state.0).await?;
     let speech = Speech {
         pick: Pick {
@@ -160,6 +163,7 @@ pub(super) async fn make(state: Shared, Json(body): Json<MakeBody>) -> Reply {
             model: body.model,
         },
         tracks: body.tracks,
+        audio_ranges: body.audio_ranges,
         span,
     };
     let (id, cancel) = state

@@ -7,9 +7,10 @@ use serde::{Deserialize, Serialize};
 
 use super::pack::Whisper;
 use super::pick::Build;
-use crate::plan::num;
+use crate::plan::gain::{SAMPLE_RATE, range_filter};
+use crate::plan::{MAX_INLINE_GRAPH, num};
 use crate::proc::{QUIET, command, run};
-use crate::{Ffmpeg, MediaInfo, Span};
+use crate::{AudioRange, Ffmpeg, MediaInfo, Span};
 
 const LINE_CHARS: &str = "42";
 const AUDIO_SHARE: f64 = 0.1;
@@ -26,7 +27,30 @@ pub struct Line {
 pub struct Request<'ctx> {
     pub info: &'ctx MediaInfo,
     pub tracks: &'ctx [u32],
+    pub audio_ranges: &'ctx [AudioRange],
     pub span: Span,
+}
+
+fn speech_graph(req: &Request<'_>) -> String {
+    let mut graph = String::new();
+    let mut inputs = String::new();
+    for (index, track) in req.tracks.iter().enumerate() {
+        if let Some(filter) = range_filter(req.audio_ranges, *track, &[req.span]) {
+            let _ = write!(
+                graph,
+                "[0:a:{track}]aresample={SAMPLE_RATE}:async=1:first_pts=0{filter}[voice{index}];"
+            );
+            let _ = write!(inputs, "[voice{index}]");
+        } else {
+            let _ = write!(inputs, "[0:a:{track}]");
+        }
+    }
+    let _ = write!(
+        graph,
+        "{inputs}amix=inputs={}:normalize=0[speech]",
+        req.tracks.len()
+    );
+    graph
 }
 
 pub(crate) fn audio_args(req: &Request<'_>, wav: &Path) -> Result<Vec<String>, String> {
@@ -50,22 +74,27 @@ pub(crate) fn audio_args(req: &Request<'_>, wav: &Path) -> Result<Vec<String>, S
         "-i".into(),
         req.info.path.to_string_lossy().into_owned(),
     ]);
-    if let [only] = req.tracks {
+    AudioRange::validate_all(req.audio_ranges, req.info)?;
+    if let [only] = req.tracks
+        && req.audio_ranges.is_empty()
+    {
         args.extend(["-map".into(), format!("0:a:{only}")]);
     } else {
-        let inputs = req.tracks.iter().fold(String::new(), |mut out, track| {
-            let _ = write!(out, "[0:a:{track}]");
-            out
-        });
-        args.extend([
-            "-filter_complex".into(),
-            format!(
-                "{inputs}amix=inputs={}:normalize=0[speech]",
-                req.tracks.len()
-            ),
-            "-map".into(),
-            "[speech]".into(),
-        ]);
+        let graph = speech_graph(req);
+        if graph.len() > MAX_INLINE_GRAPH {
+            let path = wav.with_extension("graph");
+            let tmp = wav.with_extension("graph.tmp");
+            std::fs::write(&tmp, graph)
+                .and_then(|()| std::fs::rename(&tmp, &path))
+                .map_err(|err| format!("Couldn't prepare the subtitle audio mix: {err}"))?;
+            args.extend([
+                "-/filter_complex".into(),
+                path.to_string_lossy().into_owned(),
+            ]);
+        } else {
+            args.extend(["-filter_complex".into(), graph]);
+        }
+        args.extend(["-map".into(), "[speech]".into()]);
     }
     args.extend(
         [

@@ -117,6 +117,7 @@ pub trait EditorApi: Send + Sync + 'static {
 pub struct Speech {
     pub pick: Pick,
     pub tracks: Vec<u32>,
+    pub audio_ranges: Vec<bt_editor::AudioRange>,
     pub span: Span,
 }
 

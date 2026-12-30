@@ -1,10 +1,13 @@
+use std::collections::BTreeSet;
+
 use bt_num::saturate;
 
-use crate::{MediaInfo, Output, Project, Rect, Span, TextLayer};
+use crate::{AudioRange, MediaInfo, Output, Project, Rect, Span, TextLayer};
 
 pub(crate) const MIN_SEGMENT: f64 = 0.02;
 pub(crate) const MIN_ZOOM: f64 = 0.25;
 pub(crate) const MAX_VOLUME: f32 = 4.0;
+const MAX_AUDIO_RANGES: usize = 500;
 const EDGE: f64 = 0.05;
 const RECT_SLACK: f64 = 1e-6;
 const SHAPE_SLACK: f64 = 0.02;
@@ -265,22 +268,36 @@ impl Project {
         }
     }
 
+    #[must_use]
+    pub fn has_audio_edits(&self) -> bool {
+        !self.audio_ranges.is_empty()
+            || self.audio.iter().any(|track| {
+                track.mute || !track.volume.is_finite() || (track.volume - 1.0).abs() >= 1e-6
+            })
+    }
+
     fn check_audio(&self, info: &MediaInfo, problems: &mut Problems) {
-        let mut seen = Vec::new();
+        let mut seen = BTreeSet::new();
         for audio in &self.audio {
+            let number = u64::from(audio.index) + 1;
             if saturate::<usize, _>(audio.index) >= info.audio.len() {
-                problems.add(format!(
-                    "Audio track {} isn't in the file.",
-                    audio.index + 1
-                ));
+                problems.add(format!("Audio track {number} isn't in the file."));
             }
-            if seen.contains(&audio.index) {
-                problems.add(format!("Audio track {} is listed twice.", audio.index + 1));
+            if !seen.insert(audio.index) {
+                problems.add(format!("Audio track {number} is listed twice."));
             }
-            seen.push(audio.index);
             if !audio.volume.is_finite() || audio.volume < 0.0 || audio.volume > MAX_VOLUME {
                 problems.add("Volume has to be between 0% and 400%.");
             }
+        }
+        if let Err(error) = AudioRange::validate_all(&self.audio_ranges, info) {
+            problems.add(error);
+        } else if self
+            .audio_ranges
+            .iter()
+            .any(|range| !(seen.contains(&range.track) || (seen.is_empty() && range.track == 0)))
+        {
+            problems.add("An audio range refers to a missing track.");
         }
     }
 
@@ -292,6 +309,53 @@ impl Project {
         } else if !kept.is_empty() && self.fade_in + self.fade_out > length + 1e-9 {
             problems.add("The fades are longer than the clip.");
         }
+    }
+}
+
+impl AudioRange {
+    pub fn validate_all(ranges: &[Self], info: &MediaInfo) -> Result<(), String> {
+        if ranges.len() > MAX_AUDIO_RANGES {
+            return Err(format!(
+                "A clip can have up to {MAX_AUDIO_RANGES} audio ranges."
+            ));
+        }
+        let mut ranges: Vec<_> = ranges.iter().collect();
+        ranges.sort_unstable_by(|left, right| {
+            left.track
+                .cmp(&right.track)
+                .then_with(|| left.start.total_cmp(&right.start))
+        });
+        for range in &ranges {
+            if saturate::<usize, _>(range.track) >= info.audio.len() {
+                return Err("An audio range refers to a missing track.".into());
+            }
+            if !range.start.is_finite()
+                || !range.end.is_finite()
+                || range.start < 0.0
+                || range.end <= range.start
+                || (info.duration > 0.0 && range.end > info.duration + EDGE)
+            {
+                return Err("An audio range needs a start and end inside the video.".into());
+            }
+            if !(0.0..=1.0).contains(&range.volume) {
+                return Err("An audio range needs a level between 0% and 100%.".into());
+            }
+            if !range.fade_down.is_finite()
+                || !range.fade_up.is_finite()
+                || range.fade_down < 0.0
+                || range.fade_up < 0.0
+                || range.fade_down + range.fade_up > range.end - range.start + 1e-9
+            {
+                return Err("The fades must fit inside their audio range.".into());
+            }
+        }
+        if ranges
+            .windows(2)
+            .any(|pair| pair[0].track == pair[1].track && pair[1].start < pair[0].end)
+        {
+            return Err("Audio ranges on the same track can't overlap.".into());
+        }
+        Ok(())
     }
 }
 

@@ -1,5 +1,6 @@
 mod build;
 mod encode;
+pub(crate) mod gain;
 mod graph;
 mod video;
 

@@ -520,6 +520,7 @@ impl EditorApi for RealEditor {
         let request = bt_editor::whisper::Request {
             info,
             tracks: &speech.tracks,
+            audio_ranges: &speech.audio_ranges,
             span: speech.span,
         };
         bt_editor::whisper::transcribe(

@@ -319,10 +319,7 @@ pub(crate) fn can_fast_trim(project: &Project, info: &MediaInfo) -> bool {
         && project.crop.is_none()
         && project.zoom.is_empty()
         && project.texts.is_empty()
-        && project
-            .audio
-            .iter()
-            .all(|audio| !audio.mute && (audio.volume - 1.0).abs() < 1e-6)
+        && !project.has_audio_edits()
         && project.fade_in <= 0.0
         && project.fade_out <= 0.0
         && output.height.is_none_or(|height| height == info.height)
