@@ -1,4 +1,5 @@
-import { isBoolean, isNull, isNumber, isString, either, list, object, oneOf, tuple, type Guard } from "../shape.ts";
+import { isBoolean, isNull, isNumber, isString, either, list, object, optional, oneOf, tuple, type Guard } from "../shape.ts";
+import { isAudioRange } from "./audio-ranges.ts";
 import {
   isEase,
   isFormat,
@@ -39,7 +40,7 @@ const isTextLayer: Guard<TextLayer> = object({
   subtitle: isBoolean,
 });
 
-const isAudioEdit: Guard<AudioEdit> = object({ index: isNumber, volume: isNumber, mute: isBoolean });
+const isAudioEdit: Guard<AudioEdit> = object({ index: isNumber, volume: isNumber, mute: isBoolean, keep_muted: optional(isBoolean) });
 
 const isOutput: Guard<Output> = object({
   format: isFormat,
@@ -62,6 +63,7 @@ export const isProject: Guard<Project> = object({
   zoom: list(isZoomKey),
   texts: list(isTextLayer),
   audio: list(isAudioEdit),
+  audio_ranges: list(isAudioRange),
   separate_audio: isBoolean,
   fade_in: isNumber,
   fade_out: isNumber,

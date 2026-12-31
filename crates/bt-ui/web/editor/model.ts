@@ -1,6 +1,8 @@
 import type { Device, Quality } from "../dom.ts";
 import { isBoolean, isNumber, isRecord, isString, oneOf, tuple, type Infer } from "../shape.ts";
 import type { MediaInfo, Settings } from "../shapes.ts";
+import { defaultAudio, readMix } from "./audio-mix.ts";
+import { readAudioRanges, type AudioRange } from "./audio-ranges.ts";
 
 export type Rect = { x: number; y: number; w: number; h: number };
 
@@ -50,7 +52,7 @@ export type TextLayer = {
   subtitle: boolean;
 };
 
-export type AudioEdit = { index: number; volume: number; mute: boolean };
+export type AudioEdit = { index: number; volume: number; mute: boolean; keep_muted?: boolean | undefined };
 
 export type Output = {
   format: Format;
@@ -73,6 +75,7 @@ export type Project = {
   zoom: ZoomKey[];
   texts: TextLayer[];
   audio: AudioEdit[];
+  audio_ranges: AudioRange[];
   separate_audio: boolean;
   fade_in: number;
   fade_out: number;
@@ -87,19 +90,11 @@ export type Project = {
 
 export const FULL: Rect = Object.freeze({ x: 0, y: 0, w: 1, h: 1 });
 export const EPS = 1e-6;
+export const MIN_SEGMENT = 0.02;
+export const MAX_ZOOM = 5;
 
 export function evenSize(value: number): number {
   return Math.max(2, Math.round(value / 2) * 2);
-}
-
-export function hasMix(info: MediaInfo | null): boolean {
-  return !!info && info.audio.length > 1 && /mix/i.test(info.audio[0]?.title ?? "");
-}
-
-export function defaultAudio(info: MediaInfo | null): AudioEdit[] {
-  const tracks = info ? info.audio : [];
-  const isMixFirst = hasMix(info);
-  return tracks.map((time, index) => ({ index: time.index, volume: 1, mute: isMixFirst && index > 0 }));
 }
 
 export function newProject(path: string, info: MediaInfo | null, duration: number, settings: Settings | null): Project {
@@ -113,6 +108,7 @@ export function newProject(path: string, info: MediaInfo | null, duration: numbe
     zoom: [],
     texts: [],
     audio: defaultAudio(info),
+    audio_ranges: [],
     separate_audio: false,
     fade_in: editor ? editor.fade_in_s : 0,
     fade_out: editor ? editor.fade_out_s : 0,
@@ -184,13 +180,16 @@ function readSpans(saved: unknown): Span[] {
   return spans;
 }
 
-function readRect(value: unknown): Rect | null {
+function readRect(value: unknown, minimum = 0): Rect | null {
   if (!isRecord(value)) return null;
   const num = (key: string): number => {
     const val = value[key];
-    return isNumber(val) ? val : 0;
+    return isNumber(val) && Number.isFinite(val) ? val : 0;
   };
-  return fixRect({ x: num("x"), y: num("y"), w: num("w"), h: num("h") });
+  const size = (fraction: number) => (fraction > 0 ? Math.min(1, Math.max(minimum, fraction)) : 1);
+  const width = size(num("w"));
+  const height = size(num("h"));
+  return { x: Math.min(1 - width, Math.max(0, num("x"))), y: Math.min(1 - height, Math.max(0, num("y"))), w: width, h: height };
 }
 
 function readZoom(saved: unknown): ZoomKey[] {
@@ -198,7 +197,7 @@ function readZoom(saved: unknown): ZoomKey[] {
   for (const item of asList(saved)) {
     if (!isRecord(item)) continue;
     const time = item["t"];
-    const rect = readRect(item["rect"]);
+    const rect = readRect(item["rect"], 1 / MAX_ZOOM);
     if (isNumber(time) && rect) keys.push({ t: time, rect, ease: field(item, "ease", isEase, "smooth") });
   }
   return keys.sort((first, key) => first.t - key.t);
@@ -227,21 +226,6 @@ function readTexts(saved: unknown): TextLayer[] {
       fade_out: field(time, "fade_out", isNumber, base.fade_out),
       subtitle: field(time, "subtitle", isBoolean, base.subtitle),
     };
-  });
-}
-
-function readAudio(saved: unknown, base: AudioEdit[]): AudioEdit[] {
-  const known = new Map<number, Record<string, unknown>>();
-  for (const item of asList(saved)) {
-    if (isRecord(item)) {
-      const index = item["index"];
-      if (isNumber(index)) known.set(index, item);
-    }
-  }
-  return base.map((track) => {
-    const key = known.get(track.index);
-    if (!key) return track;
-    return { index: track.index, volume: field(key, "volume", isNumber, track.volume), mute: field(key, "mute", isBoolean, track.mute) };
   });
 }
 
@@ -274,9 +258,8 @@ export function normalize(saved: unknown, path: string, info: MediaInfo | null, 
     start: clampNum(trimFields["start"], 0, duration, 0),
     end: clampNum(trimFields["end"], 0, duration, duration),
   };
-  if (trim.end - trim.start < 0.05) trim = { start: 0, end: duration };
-  const audio = readAudio(saved["audio"], base.audio);
-  const isSeparate = audio[0]?.mute === true && (audio.slice(1).some((track) => !track.mute) || saved["separate_audio"] === true);
+  if (trim.end - trim.start < MIN_SEGMENT) trim = { start: 0, end: duration };
+  const mix = readMix(saved, info);
   return {
     version: field(saved, "version", isNumber, base.version),
     source: path,
@@ -285,8 +268,8 @@ export function normalize(saved: unknown, path: string, info: MediaInfo | null, 
     crop: readRect(saved["crop"]),
     zoom: readZoom(saved["zoom"]),
     texts: readTexts(saved["texts"]),
-    audio,
-    separate_audio: hasMix(info) && isSeparate,
+    ...mix,
+    audio_ranges: readAudioRanges(saved["audio_ranges"], mix.audio, duration),
     fade_in: field(saved, "fade_in", isNumber, base.fade_in),
     fade_out: field(saved, "fade_out", isNumber, base.fade_out),
     output: readOutput(saved["output"], base.output),
@@ -304,12 +287,6 @@ export function normalize(saved: unknown, path: string, info: MediaInfo | null, 
 
 function clampNum(value: unknown, lo: number, hi: number, fallback: number): number {
   return isNumber(value) && Number.isFinite(value) ? Math.min(hi, Math.max(lo, value)) : fallback;
-}
-
-function fixRect(box: Rect): Rect {
-  const width = Math.min(1, Math.max(0.02, box.w || 1));
-  const height = Math.min(1, Math.max(0.02, box.h || 1));
-  return { x: Math.min(1 - width, Math.max(0, box.x || 0)), y: Math.min(1 - height, Math.max(0, box.y || 0)), w: width, h: height };
 }
 
 export function defaultText(): TextLayer {
@@ -432,17 +409,20 @@ export function presetCrop(ratio: Ratio | null, src: Size, around: Rect | null):
   };
 }
 
-const KNOWN_RATIOS: readonly Ratio[] = [
+export const CROP_RATIOS: readonly Ratio[] = [
   [16, 9],
   [9, 16],
   [1, 1],
   [4, 5],
+  [4, 3],
+  [21, 9],
+  [32, 9],
 ];
 
 export function cropRatioOf(project: Project, src: Size): Ratio | "free" | null {
   if (!project.crop) return null;
   const ratio = (project.crop.w * src.w) / (project.crop.h * src.h);
-  for (const [first, box] of KNOWN_RATIOS) {
+  for (const [first, box] of CROP_RATIOS) {
     if (Math.abs(ratio - first / box) < 0.01) return [first, box];
   }
   return "free";
@@ -519,6 +499,12 @@ export function fadeAlpha(project: Project, time: number): number {
 export function toSaved(project: Project): Project {
   const copy = structuredClone(project);
   copy.texts = copy.texts.filter((layer) => layer.text.trim());
+  return copy;
+}
+
+export function toExport(project: Project): Project {
+  const copy = toSaved(project);
+  copy.texts = copy.texts.filter((layer) => layer.start < copy.trim.end && (layer.end <= 0 || layer.end > copy.trim.start));
   return copy;
 }
 

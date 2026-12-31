@@ -252,12 +252,12 @@ export function watchJob(id: number, onProgress?: (fraction: number) => void, si
       clearTimeout(poll);
       if (isFinished || pending) return;
       const delay = isFastJob && !isConnected && !isBackingOff ? ACTIVE_POLL_MS : BACKUP_POLL_MS;
-      poll = setTimeout(check, delay);
+      poll = window.setTimeout(check, delay);
     }
     function check(): void {
       const request = new AbortController();
       pending = request;
-      deadline = setTimeout(() => {
+      deadline = window.setTimeout(() => {
         request.abort();
       }, BACKUP_POLL_MS);
       api

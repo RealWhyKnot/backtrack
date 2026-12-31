@@ -15,6 +15,7 @@ import { warn, wasCancelled } from "./errors.ts";
 import { openExport, runningExport } from "./export.ts";
 import { editorHost, type EditOptions, type SelectOptions, type Selection } from "./host.ts";
 import { addMarker } from "./markers.ts";
+import { visibleAudio } from "./audio-mix.ts";
 import { History, normalize, outputDuration, sourceSize, EPS, type Project } from "./model.ts";
 import { openScreen } from "./open-screen.ts";
 import { Player } from "./player.ts";
@@ -50,6 +51,12 @@ function editorPage(root: HTMLElement, path: string): PageHandle {
     },
     duration: 0,
     selection: null,
+    soloTrack: null,
+    setSolo: (track) => {
+      ed.soloTrack = track;
+      player.applyVolume(player.time);
+      timeline.refresh();
+    },
     isLooping: false,
     snapOn: true,
     snapQuiet: true,
@@ -64,6 +71,7 @@ function editorPage(root: HTMLElement, path: string): PageHandle {
     seek: (time) => player.seek(time),
     seekLive: (time) => player.seekLive(time),
     pause: () => player.pause(),
+    playSelection: (padding) => player.playSelection(padding),
     togglePlay,
     openPath: (path) => openInEditor(path),
     edit,
@@ -190,6 +198,11 @@ function editorPage(root: HTMLElement, path: string): PageHandle {
   }
 
   function changed(opts: EditOptions = {}): void {
+    if (ed.project) {
+      if (ed.soloTrack !== null && !visibleAudio(ed.project, ed.info).some((track) => track.index === ed.soloTrack && !track.mute && track.volume > 0))
+        ed.soloTrack = null;
+      player.applyVolume(player.time);
+    }
     if (opts.timeline !== false) timeline.refresh();
     player.invalidate();
     if (opts.panel === "sync") syncPanel();
@@ -212,7 +225,8 @@ function editorPage(root: HTMLElement, path: string): PageHandle {
   function select(sel: Selection | null, opts: SelectOptions = {}): void {
     ed.selection = sel;
     if (!opts.quiet) {
-      if (sel?.kind === "marker" && ed.tab !== "trim") setTab("trim");
+      if ((sel?.kind === "marker" || sel?.kind === "cut" || sel?.kind === "split") && ed.tab !== "trim") setTab("trim");
+      else if (sel?.kind === "audio" && ed.tab !== "audio") setTab("audio");
       else if (sel?.kind === "text" && ed.tab !== "text") setTab("text");
       else if (sel?.kind === "zoom" && ed.tab !== "zoom") setTab("zoom");
       else renderPanel();
@@ -364,7 +378,7 @@ function editorPage(root: HTMLElement, path: string): PageHandle {
     const sel = ed.selection;
     if (sel?.kind === "text" && !parsed.texts.some((layer) => layer.id === sel.id)) ed.selection = null;
     if (sel?.kind === "zoom" && !parsed.zoom.some((key) => Math.abs(key.t - sel.t) < EPS)) ed.selection = null;
-    if (sel && (sel.kind === "marker" || sel.kind === "segment" || sel.kind === "cut" || sel.kind === "split")) ed.selection = null;
+    if (sel && sel.kind !== "text" && sel.kind !== "zoom") ed.selection = null;
     changed();
   }
 
@@ -423,6 +437,7 @@ function editorPage(root: HTMLElement, path: string): PageHandle {
     originalSize = sourceSize(ed.info, video);
     ed.project = normalize(saved.project, path, ed.info, duration, settings);
     player.syncSpeed();
+    player.applyVolume(player.time);
     timeline.fit();
     setTab("trim");
     updateBar();

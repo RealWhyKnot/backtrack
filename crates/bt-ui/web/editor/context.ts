@@ -23,6 +23,8 @@ export type Editor = {
   readonly src: Size;
   duration: number;
   selection: Selection | null;
+  soloTrack: number | null;
+  setSolo: (track: number | null) => void;
   isLooping: boolean;
   snapOn: boolean;
   snapQuiet: boolean;
@@ -38,6 +40,7 @@ export type Editor = {
   seekLive: (time: number) => void;
   pause: () => void;
   togglePlay: () => void;
+  playSelection: (padding?: number) => void;
   openPath: (path: string) => void;
   edit: (fn: (project: Project) => void, key?: string | null, opts?: EditOptions) => void;
   settle: () => void;

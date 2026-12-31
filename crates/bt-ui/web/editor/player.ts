@@ -1,8 +1,11 @@
 import { elem, type Child } from "../dom.ts";
 import type { Editor } from "./context.ts";
-import { viewRect, cropRect, inCut, keptSpans, fadeAlpha, FULL, EPS, zoomAt, type Project, type Rect } from "./model.ts";
+import { viewRect, cropRect, inCut, keptSpans, fadeAlpha, FULL, EPS, zoomAt, type Project, type Rect, type Span } from "./model.ts";
+import { PlaybackClock } from "./playback-clock.ts";
+import { selectedSpan } from "./selection.ts";
 import { moveStageDrag, stageHoverCursor, startStageDrag, type DragState, type Pointer, type StageDragContext, type StageMode } from "./stage-drag.ts";
 import { TrackAudio } from "./tracks.ts";
+import { trackLevel } from "./audio-ranges.ts";
 import { drawStage, syncVideoBox } from "./stage-video.ts";
 
 const PAD = 12;
@@ -37,20 +40,19 @@ export class Player {
   readonly toolLabel: HTMLDivElement;
   readonly root: HTMLDivElement;
   readonly resize: ResizeObserver;
-  readonly tracks = new TrackAudio();
+  readonly tracks = new TrackAudio(() => this.followTracks());
   mode: PlayerMode = "output";
   box = { x: 0, y: 0, w: 0, h: 0 };
   dpr = window.devicePixelRatio || 1;
   pending = 0;
-  private frameRequest: { kind: "video" | "animation"; id: number } | null = null;
-  private lastFrame: number | null = null;
+  private readonly clock: PlaybackClock;
   private isDestroyed = false;
   private isWaiting = false;
   private hasCanvasContent = true;
   private overlayKey = "";
   private cursor = "";
   private queuedSeek: number | null = null;
-  private lastVolumeKey = "";
+  private review: Span | null = null;
   reverseTimer = 0;
   reverseRate = 1;
   drag: DragState | null = null;
@@ -59,6 +61,15 @@ export class Player {
   constructor(ed: Editor) {
     this.ed = ed;
     this.video = elem("video", { preload: "auto", width: 1280, height: 720, playsinline: true, disablepictureinpicture: true, "aria-hidden": "true" });
+    this.clock = new PlaybackClock(this.video, {
+      tick: () => this.tick(),
+      frameLength: ed.frame,
+      draw: (at) => {
+        cancelAnimationFrame(this.pending);
+        this.pending = 0;
+        this.draw(at);
+      },
+    });
     this.clip = elem("div", { class: "stage-clip", "aria-hidden": "true" }, this.video);
     this.canvas = elem("canvas", { "aria-label": "Video preview", role: "img" });
     this.ctx = canvasContext(this.canvas);
@@ -104,30 +115,30 @@ export class Player {
       if (this.isDestroyed || video.paused) return;
       this.isWaiting = false;
       this.followTracks();
-      this.scheduleFrame();
+      this.clock.start();
     });
     video.addEventListener("waiting", () => {
       if (this.isDestroyed) return;
       this.isWaiting = true;
-      this.stopFrames();
+      this.clock.stop();
       this.followTracks();
     });
     video.addEventListener("pause", () => {
       if (this.isDestroyed || !video.paused) return;
-      this.stopFrames();
+      this.clock.stop();
       this.followTracks();
       this.ed.onPlayState(this.reverseTimer !== 0);
       this.ed.onTime(video.currentTime);
     });
     video.addEventListener("ended", () => {
-      if (!this.isDestroyed && this.ed.isLooping && video.ended && this.ed.project) this.play();
+      if (!this.isDestroyed && this.ed.isLooping && video.ended && this.ed.project) this.play(this.review);
     });
     video.addEventListener("error", () => {
       if (this.isDestroyed || !video.error) return;
       this.isReady = false;
       this.isWaiting = true;
       this.queuedSeek = null;
-      this.stopFrames();
+      this.clock.stop();
       this.stopReverse();
       this.followTracks();
       this.ed.onPlayState(false);
@@ -148,10 +159,8 @@ export class Player {
     this.isReady = false;
     this.isWaiting = false;
     this.queuedSeek = null;
-    this.lastVolumeKey = "";
     this.stopReverse();
-    this.stopFrames();
-    this.lastFrame = null;
+    this.clock.stop();
     this.root.classList.remove("direct-video");
     this.hasCanvasContent = true;
     this.overlayKey = "";
@@ -161,12 +170,13 @@ export class Player {
 
   followTracks(): void {
     const video = this.video;
+    if (this.ed.project) this.applyVolume(video.currentTime);
     this.tracks.follow(video.currentTime, video.playbackRate, !video.paused && !video.seeking && !this.isWaiting);
   }
 
   destroy(): void {
     this.isDestroyed = true;
-    this.stopFrames();
+    this.clock.stop();
     this.stopReverse();
     this.tracks.destroy();
     this.resize.disconnect();
@@ -233,6 +243,8 @@ export class Player {
     const availW = Math.max(1, canvasW - pad * 2);
     const availH = Math.max(1, canvasH - pad * 2);
     const aspect = this.aspect();
+    const editor = this.root.closest<HTMLElement>(".editor");
+    if (editor && editor.style.getPropertyValue("--frame-aspect") !== String(aspect)) editor.style.setProperty("--frame-aspect", String(aspect));
     let spanW = availW;
     let hh = spanW / aspect;
     if (hh > availH) {
@@ -262,59 +274,18 @@ export class Player {
     });
   }
 
-  private stopFrames(): void {
-    const request = this.frameRequest;
-    this.frameRequest = null;
-    if (request?.kind === "video") this.video.cancelVideoFrameCallback(request.id);
-    else if (request) cancelAnimationFrame(request.id);
-  }
-
-  private scheduleFrame(): void {
-    const video = this.video;
-    if (this.frameRequest || this.isDestroyed || this.isWaiting || video.paused || video.ended) return;
-    if (typeof video.requestVideoFrameCallback === "function" && typeof video.cancelVideoFrameCallback === "function") {
-      this.frameRequest = {
-        kind: "video",
-        id: video.requestVideoFrameCallback((_now, frame) => this.presentFrame(frame.presentedFrames, frame.mediaTime)),
-      };
-    } else {
-      this.frameRequest = {
-        kind: "animation",
-        id: requestAnimationFrame(() => {
-          const quality = typeof video.getVideoPlaybackQuality === "function" ? video.getVideoPlaybackQuality() : null;
-          const frames = quality ? quality.totalVideoFrames - quality.droppedVideoFrames : 0;
-          this.presentFrame(frames || Math.floor(video.currentTime / this.ed.frame()), this.time);
-        }),
-      };
-    }
-  }
-
-  private presentFrame(frame: number, mediaTime: number): void {
-    const video = this.video;
-    this.frameRequest = null;
-    if (this.isDestroyed || this.isWaiting || video.paused || video.ended) return;
-    if (!video.seeking && video.readyState >= 2 && frame !== this.lastFrame) {
-      this.lastFrame = frame;
-      if (this.tick()) {
-        cancelAnimationFrame(this.pending);
-        this.pending = 0;
-        this.draw(mediaTime);
-      }
-    }
-    this.scheduleFrame();
-  }
-
   tick(): boolean {
     const video = this.video;
     const project = projectOf(this.ed);
     const time = video.currentTime;
     const cut = inCut(project, time);
-    if ((cut?.end ?? time) >= project.trim.end - EPS) {
-      const first = this.ed.isLooping ? keptSpans(project)[0] : null;
+    const end = this.review?.end ?? project.trim.end;
+    if ((cut?.end ?? time) >= end - EPS) {
+      const first = this.ed.isLooping ? (this.review ?? keptSpans(project)[0]) : null;
       if (first) video.currentTime = first.start;
       else {
         this.pause();
-        if (time !== project.trim.end) video.currentTime = project.trim.end;
+        if (time !== end) video.currentTime = end;
       }
       return false;
     }
@@ -322,7 +293,6 @@ export class Player {
       video.currentTime = cut.end;
       return false;
     }
-    this.applyVolume(time);
     this.followTracks();
     this.ed.onTime(time, true);
     return true;
@@ -332,23 +302,18 @@ export class Player {
     const project = projectOf(this.ed);
     const video = this.video;
     const fade = fadeAlpha(project, time);
+    const solo = this.ed.soloTrack;
     if (this.tracks.isReady) {
-      let key = `t:${fade.toFixed(4)}`;
-      for (const track of project.audio) key += `|${track.index}:${track.mute ? 0 : track.volume}`;
-      if (key === this.lastVolumeKey) return;
-      this.lastVolumeKey = key;
-      video.muted = true;
-      this.tracks.setGains(project.audio.map((track) => ({ index: track.index, gain: track.mute ? 0 : track.volume * fade })));
+      if (!video.muted) video.muted = true;
+      if (!video.paused) this.tracks.wire();
+      this.tracks.setGains(project, time, solo, fade);
       return;
     }
     const first = project.audio[0];
-    const base = first ? (first.mute ? 0 : first.volume) : 1;
+    const base = first ? trackLevel(project, first, time, solo) : 1;
     const nextVol = Math.max(0, Math.min(1, base * fade));
-    const key = `v:${nextVol.toFixed(4)}`;
-    if (key === this.lastVolumeKey && !video.muted) return;
-    this.lastVolumeKey = key;
-    video.muted = false;
-    video.volume = nextVol;
+    if (video.volume !== nextVol) video.volume = nextVol;
+    if (video.muted) video.muted = false;
   }
 
   syncSpeed(): void {
@@ -360,7 +325,21 @@ export class Player {
     this.ed.onRate(speed);
   }
 
-  play(): void {
+  playSelection(padding = 0): void {
+    const span = selectedSpan(this.ed);
+    if (!span) return;
+    const project = projectOf(this.ed);
+    const trim = {
+      start: Math.max(project.trim.start, span.start - padding),
+      end: Math.min(project.trim.end, span.end + padding),
+    };
+    const kept = keptSpans({ ...project, trim });
+    const first = kept[0];
+    const last = kept.at(-1);
+    if (first && last) this.play({ start: first.start, end: last.end });
+  }
+
+  play(review: Span | null = null): void {
     const queued = this.queuedSeek;
     this.queuedSeek = null;
     this.stopReverse();
@@ -369,9 +348,10 @@ export class Player {
     const project = projectOf(this.ed);
     const first = keptSpans(project)[0];
     if (!first) return;
+    this.review = review;
     const now = queued ?? video.currentTime;
     const at = inCut(project, now)?.end ?? now;
-    const next = at >= project.trim.end - 0.05 || at < first.start - EPS ? first.start : at;
+    const next = review?.start ?? (at >= project.trim.end - 0.05 || at < first.start - EPS ? first.start : at);
     if (video.currentTime !== next) video.currentTime = next;
     this.syncSpeed();
     this.applyVolume(video.currentTime);
@@ -385,6 +365,7 @@ export class Player {
   }
 
   pause(): void {
+    this.review = null;
     const queued = this.queuedSeek;
     this.queuedSeek = null;
     this.stopReverse();
@@ -449,6 +430,7 @@ export class Player {
   }
 
   seek(time: number): void {
+    this.review = null;
     this.queuedSeek = null;
     const dur = this.ed.duration;
     this.video.currentTime = Math.max(0, Math.min(dur, time));
@@ -456,6 +438,7 @@ export class Player {
   }
 
   seekLive(time: number): void {
+    this.review = null;
     const dur = this.ed.duration;
     const target = Math.max(0, Math.min(dur, time));
     if (this.video.seeking) {

@@ -8,6 +8,8 @@ export type Selection =
   | { kind: "marker"; t: number }
   | { kind: "cut"; index: number }
   | { kind: "split"; t: number }
+  | { kind: "audio"; index: number }
+  | { kind: "range"; start: number; end: number }
   | { kind: "segment"; start: number; end: number };
 
 export type EditOptions = { panel?: boolean | string; quiet?: boolean; timeline?: boolean };
@@ -22,6 +24,7 @@ export type EditorHost = {
   selection: Selection | null;
   isCropFree: boolean;
   pause: () => void;
+  playSelection: (padding?: number) => void;
   time: () => number;
   frame: () => number;
   parseTime: (text: string) => number;
@@ -56,6 +59,7 @@ export function editorHost(ed: Editor): EditorHost {
       ed.isCropFree = isFree;
     },
     pause: ed.pause,
+    playSelection: ed.playSelection,
     time: ed.time,
     frame: ed.frame,
     parseTime: ed.parseTime,

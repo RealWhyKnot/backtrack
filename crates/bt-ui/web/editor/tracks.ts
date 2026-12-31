@@ -1,9 +1,10 @@
 import { elem } from "../dom.ts";
+import { trackLevel } from "./audio-ranges.ts";
+import type { Project } from "./model.ts";
 
 export type TrackSource = { index: number; url: string };
-export type TrackGain = { index: number; gain: number };
 
-type Lane = { index: number; audio: HTMLAudioElement; gain: GainNode | null; isReady: boolean; isFailed: boolean };
+type Lane = { index: number; audio: HTMLAudioElement; gain: GainNode | null; level: number | null; isReady: boolean; isFailed: boolean };
 
 const DRIFT = 0.12;
 
@@ -17,7 +18,10 @@ export class TrackAudio {
   ctx: AudioContext | null = null;
   isWireFailed = false;
 
-  constructor() {
+  private readonly onChange: () => void;
+
+  constructor(onChange: () => void) {
+    this.onChange = onChange;
     this.root = elem("div", { class: "track-audio", hidden: true });
   }
 
@@ -25,12 +29,16 @@ export class TrackAudio {
     this.destroy();
     this.lanes = sources.map(({ index, url }) => {
       const audio = elem("audio", { preload: "auto", "data-track": String(index) });
-      const lane: Lane = { index, audio, gain: null, isReady: false, isFailed: false };
+      const lane: Lane = { index, audio, gain: null, level: null, isReady: false, isFailed: false };
       audio.addEventListener("canplay", () => {
+        if (lane.isReady || !this.lanes.includes(lane)) return;
         lane.isReady = true;
+        if (this.isReady) this.onChange();
       });
       audio.addEventListener("error", () => {
+        if (!this.lanes.includes(lane)) return;
         lane.isFailed = true;
+        this.onChange();
         console.warn(`Sound track ${index} could not be loaded`);
       });
       audio.src = url;
@@ -50,7 +58,7 @@ export class TrackAudio {
     }
     for (const { audio } of this.lanes) {
       if (audio.playbackRate !== rate) audio.playbackRate = rate;
-      const isOff = Math.abs(audio.currentTime - time) > DRIFT;
+      const isOff = Math.abs(audio.currentTime - time) > (audio.paused || !isPlaying ? 0.002 : DRIFT);
       if (!isPlaying) {
         if (!audio.paused) audio.pause();
         if (isOff && !audio.seeking) audio.currentTime = time;
@@ -61,13 +69,16 @@ export class TrackAudio {
     }
   }
 
-  setGains(gains: readonly TrackGain[]): void {
-    this.wire();
-    for (const lane of this.lanes) {
-      const gain = gains.find((game) => game.index === lane.index)?.gain ?? 0;
+  setGains(project: Project, time: number, solo: number | null, fade: number): void {
+    for (const [index, lane] of this.lanes.entries()) {
+      const track = project.audio[index];
+      const gain = track?.index === lane.index ? trackLevel(project, track, time, solo) * fade : 0;
+      if (lane.level === gain) continue;
+      lane.level = gain;
       const text = gain.toFixed(2);
       if (lane.audio.dataset["gain"] !== text) lane.audio.dataset["gain"] = text;
       if (lane.gain) {
+        if (lane.audio.volume !== 1) lane.audio.volume = 1;
         if (lane.gain.gain.value !== gain) lane.gain.gain.value = gain;
       } else {
         lane.audio.volume = Math.max(0, Math.min(1, gain));
@@ -79,15 +90,16 @@ export class TrackAudio {
     if (!this.ctx && !this.isWireFailed && this.lanes.length) {
       try {
         const ctx = new AudioContext();
+        this.ctx = ctx;
         for (const lane of this.lanes) {
           const gain = ctx.createGain();
+          gain.gain.value = 0;
           ctx.createMediaElementSource(lane.audio).connect(gain).connect(ctx.destination);
           lane.gain = gain;
+          lane.level = null;
         }
-        this.ctx = ctx;
       } catch (err) {
         this.isWireFailed = true;
-        for (const lane of this.lanes) lane.gain = null;
         console.warn("Sound tracks play without volume boost", err);
       }
     }

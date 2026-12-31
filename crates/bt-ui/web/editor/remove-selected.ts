@@ -6,7 +6,7 @@ export function removeSelected(ed: Pick<Editor, "selection" | "project" | "edit"
   const sel = ed.selection;
   const project = ed.project;
   if (!sel || !project) return false;
-  if (sel.kind === "segment") {
+  if (sel.kind === "segment" || sel.kind === "range") {
     const start = Math.max(sel.start, project.trim.start);
     const end = Math.min(sel.end, project.trim.end);
     if (end - start <= EPS) return true;
@@ -26,7 +26,11 @@ export function removeSelected(ed: Pick<Editor, "selection" | "project" | "edit"
     if (now >= start && now < end) ed.seek(Math.min(end, ed.project?.trim.end ?? end));
     return true;
   }
-  if (sel.kind === "cut") {
+  if (sel.kind === "audio") {
+    ed.edit((pr) => {
+      pr.audio_ranges.splice(sel.index, 1);
+    });
+  } else if (sel.kind === "cut") {
     ed.edit((pr) => {
       pr.cuts.splice(sel.index, 1);
     });

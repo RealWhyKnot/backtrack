@@ -350,7 +350,7 @@ export function debounce<First extends unknown[]>(fn: (...args: First) => void, 
   let timer = 0;
   const run = (...args: First): void => {
     clearTimeout(timer);
-    timer = setTimeout(() => {
+    timer = window.setTimeout(() => {
       fn(...args);
     }, ms);
   };

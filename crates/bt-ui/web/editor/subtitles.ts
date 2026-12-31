@@ -3,7 +3,7 @@ import { elem, clear, button, iconButton, select, toast, confirmBox, fmtBytes, f
 import { messageOf } from "../error-message.ts";
 import { isBoolean, isNumber, isString, list, nullable, object, oneOf, type Infer } from "../shape.ts";
 import { isJobStartResponse } from "../shapes.ts";
-import { trackName } from "./audio.ts";
+import { trackName } from "./audio-mix.ts";
 import { wasCancelled, warn } from "./errors.ts";
 import type { EditorHost } from "./host.ts";
 import { defaultText, toOutputTime, type Project, type TextLayer } from "./model.ts";
@@ -173,7 +173,14 @@ export function subtitlesPanel(ed: EditorHost): { root: HTMLDivElement; render: 
       render();
       const body =
         kind === "make"
-          ? { path: project.source, model: clip.model, tracks: listening(), start: project.trim.start, end: project.trim.end }
+          ? {
+              path: project.source,
+              model: clip.model,
+              tracks: listening(),
+              audio_ranges: project.audio_ranges,
+              start: project.trim.start,
+              end: project.trim.end,
+            }
           : { model: clip.model };
       const res = await api.post(`/api/subtitles/${kind}`, body, isJobStartResponse);
       if (isAlive()) follow(res.job, kind);
