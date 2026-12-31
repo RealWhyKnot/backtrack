@@ -6,6 +6,15 @@
 
 - Add hdr capture path to bt-video (a5af0b7)
 - Add support link in updates settings (926659e)
+- Add framing and title tools (a93d607)
+- Edit ranges on the timeline (b298c92)
+- Edit and preview track volume (4a752e9)
+- Render per-track volume curves (703324b)
+
+### Fixed
+
+- Fit ultrawide workspaces (32433d3)
+- Handle touch and absolute clicks (0588afd)
 
 ---
 
