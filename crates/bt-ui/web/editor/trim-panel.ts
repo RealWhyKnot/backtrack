@@ -1,25 +1,10 @@
+import { timeField, timeInput } from "./time-fields.ts";
 import { markerControls } from "./markers.ts";
 import { removeSelected } from "./remove-selected.ts";
-import { elem, clear, button, icon, iconButton, seg, toast, fmtTime, parseTime, clamp } from "../dom.ts";
+import { keepSelection, markedSpan, minimumTrim } from "./selection.ts";
+import { elem, clear, button, icon, seg, toast, fmtTime, clamp } from "../dom.ts";
 import type { EditorHost } from "./host.ts";
 import { isSpeed, outputDuration, EPS } from "./model.ts";
-
-function timeInput(label: string, value: number, apply: (value: number) => void): HTMLInputElement {
-  const input = elem("input", { type: "text", value: fmtTime(value), "aria-label": label, inputmode: "decimal", spellcheck: "false" });
-  input.addEventListener("change", () => {
-    const val = parseTime(input.value);
-    if (!Number.isFinite(val)) {
-      input.value = fmtTime(value);
-      toast("Type a time like 1:05.50.");
-      return;
-    }
-    apply(val);
-  });
-  input.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") input.blur();
-  });
-  return input;
-}
 
 const SPEEDS = [0.25, 0.5, 1, 1.5, 2, 4].map((value) => ({ value, label: `${value}×` }));
 
@@ -62,8 +47,26 @@ function speedControl(ed: EditorHost): HTMLElement {
 
 function selectedPart(ed: EditorHost): HTMLElement | null {
   const selected = ed.selection;
-  if (selected?.kind === "segment" && ed.project.splits.length) {
-    return button("Cut out selection", { cls: "cut-selection", title: "Cut out selection (Delete)", onclick: () => removeSelected(ed) }, "scissors");
+  const span = markedSpan(ed);
+  if (span) {
+    return elem(
+      "div",
+      { class: "trim-selection" },
+      elem(
+        "div",
+        { class: "tool-heading" },
+        icon("fit"),
+        elem("h3", null, "Selection"),
+        elem("div", { class: "spacer" }),
+        elem("span", { class: "num" }, `${fmtTime(span.start)} to ${fmtTime(span.end)}`)
+      ),
+      elem(
+        "div",
+        { class: "selection-actions" },
+        button("Keep only selection", { cls: "small", onclick: () => keepSelection(ed) }),
+        button("Cut out selection", { cls: "small cut-selection", title: "Cut out selection (Delete)", onclick: () => removeSelected(ed) })
+      )
+    );
   }
   if (selected?.kind === "split") {
     return button("Remove split", { cls: "cut-selection", onclick: () => removeSelected(ed) }, "close");
@@ -87,7 +90,7 @@ export function trimPanel(ed: EditorHost): { root: HTMLDivElement; render: () =>
   function render(): void {
     clear(root);
     const project = ed.project;
-    const min = Math.max(0.1, ed.frame() * 3);
+    const min = minimumTrim(project.trim, ed.frame());
     lengthEl = elem("b", { class: "num" }, fmtTime(outputDuration(project), 2));
     startInput = timeInput("Start", project.trim.start, (value) =>
       ed.edit((pr) => {
@@ -119,37 +122,15 @@ export function trimPanel(ed: EditorHost): { root: HTMLDivElement; render: () =>
       elem(
         "div",
         { class: "pair" },
-        elem(
-          "div",
-          { class: "prop" },
-          elem("label", null, "Start"),
-          elem(
-            "div",
-            { class: "row" },
-            startInput,
-            iconButton("markIn", "Set the start at the playhead (I)", {
-              onclick: () =>
-                ed.edit((pr) => {
-                  pr.trim.start = clamp(ed.time(), 0, pr.trim.end - min);
-                }),
-            })
-          )
+        timeField("Start", startInput, "Set the start at the playhead (I)", () =>
+          ed.edit((pr) => {
+            pr.trim.start = clamp(ed.time(), 0, pr.trim.end - min);
+          })
         ),
-        elem(
-          "div",
-          { class: "prop" },
-          elem("label", null, "End"),
-          elem(
-            "div",
-            { class: "row" },
-            endInput,
-            iconButton("markOut", "Set the end at the playhead (O)", {
-              onclick: () =>
-                ed.edit((pr) => {
-                  pr.trim.end = clamp(ed.time(), pr.trim.start + min, ed.duration);
-                }),
-            })
-          )
+        timeField("End", endInput, "Set the end at the playhead (O)", () =>
+          ed.edit((pr) => {
+            pr.trim.end = clamp(ed.time(), pr.trim.start + min, ed.duration);
+          })
         )
       )
     );

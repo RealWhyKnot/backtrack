@@ -4,12 +4,11 @@ import { go, openInEditor, openFileDialog } from "../app.ts";
 import { elem, clear, icon, button, toast, fmtTime, parseTime, stem, codecName, clamp } from "../dom.ts";
 import type { PageHandle } from "../page.ts";
 import { isString } from "../shape.ts";
-import { isFfmpegResponse, isOpenResponse, isPeaksResponse, type OpenResponse } from "../shapes.ts";
+import { isFfmpegResponse, isOpenResponse, type OpenResponse } from "../shapes.ts";
 import { createAutosave } from "./autosave.ts";
 import { buildBar, buildTransport } from "./editor-chrome.ts";
-import { audioPanel } from "./audio.ts";
-import { TABS, type Editor, type TabId } from "./context.ts";
-import { cropPanel } from "./crop.ts";
+import { createInspector } from "./inspector.ts";
+import { TABS, type Editor } from "./context.ts";
 import { messageOf } from "../error-message.ts";
 import { warn, wasCancelled } from "./errors.ts";
 import { openExport, runningExport } from "./export.ts";
@@ -21,12 +20,8 @@ import { openScreen } from "./open-screen.ts";
 import { Player } from "./player.ts";
 import { isProject } from "./project-guard.ts";
 import { editorKeys } from "./editor-keys.ts";
-import { reveal } from "./reveal.ts";
+import { editList } from "./edit-list.ts";
 import { Timeline } from "./timeline.ts";
-import { textPanel } from "./text.ts";
-import { trimPanel } from "./trim-panel.ts";
-import { subtitlesPanel } from "./subtitles.ts";
-import { zoomPanel } from "./zoom.ts";
 
 export function mount(root: HTMLElement, params: URLSearchParams): Promise<PageHandle> {
   if (navigator.userAgent.includes("Pageframe")) document.documentElement.dataset["engine"] = "pageframe";
@@ -109,42 +104,28 @@ function editorPage(root: HTMLElement, path: string): PageHandle {
 
   const player = new Player(ed);
   infoEl.after(player.toolLabel);
-  const timeline = new Timeline(ed);
+  const timeline = new Timeline(ed, () => rangeButton.getAttribute("aria-pressed") === "true");
 
-  const panels = {
-    trim: trimPanel(host),
-    crop: cropPanel(host),
-    zoom: zoomPanel(host),
-    text: textPanel(host),
-    subtitles: subtitlesPanel(host),
-    audio: audioPanel(host),
-  } satisfies Record<TabId, { root: HTMLElement; render: () => void; sync?: () => void }>;
-  const pickedBy = new Map<TabId, string>();
-  const tabButtons = TABS.map((tab) => ({
-    id: tab.id,
-    el: elem(
-      "button",
-      {
-        type: "button",
-        role: "tab",
-        id: "tab-" + tab.id,
-        "aria-controls": "side-panel",
-        onclick: () => setTab(tab.id),
-      },
-      icon(tab.icon),
-      tab.label
-    ),
-  }));
-  const tabs = elem(
-    "div",
-    { class: "tabs", role: "tablist", "aria-label": "Tools" },
-    tabButtons.map((btn) => btn.el)
+  const { side, renderPanel, setTab, sync, subtitles } = createInspector(
+    ed,
+    host,
+    leaving.signal,
+    (mode) => {
+      timeline.layout();
+      if (expandButton.getAttribute("aria-pressed") !== "true") player.setMode(mode);
+    },
+    () => {
+      edits.schedule();
+      updateSelection();
+    }
   );
-  const panelHost = elem("div", { id: "side-panel", class: "side-panel", role: "tabpanel" });
-  const side = elem("div", { class: "ed-side" }, tabs, panelHost);
   const main = elem("div", { class: "ed-main" }, player.root, side);
+  const edits = editList(ed, main, side, () => player.aspect());
+  undoButton.before(edits.trigger);
 
-  const { transport, playButton, timeEl, rateEl, lengthEl, loopButton, expandButton } = buildTransport(ed, {
+  const { transport, playButton, timeEl, rateEl, lengthEl, loopButton, expandButton, rangeButton, updateSelection } = buildTransport(ed, {
+    playSelection: () => ed.playSelection(),
+    zoomSelection: () => timeline.zoomSelection(),
     togglePlay,
     step,
     markIn: () => markEdge("start"),
@@ -192,8 +173,7 @@ function editorPage(root: HTMLElement, path: string): PageHandle {
     pendingSync = requestAnimationFrame(() => {
       pendingSync = 0;
       if (!isAlive || !ed.project) return;
-      const panel = panels[ed.tab];
-      if ("sync" in panel) panel.sync();
+      sync();
     });
   }
 
@@ -235,76 +215,9 @@ function editorPage(root: HTMLElement, path: string): PageHandle {
     player.invalidate();
   }
 
-  function setTab(id: TabId): void {
-    ed.tab = id;
-    for (const btn of tabButtons) {
-      const isOn = btn.id === id;
-      btn.el.setAttribute("aria-selected", String(isOn));
-      btn.el.tabIndex = isOn ? 0 : -1;
-    }
-    panelHost.setAttribute("aria-labelledby", "tab-" + id);
-    const tab = TABS.find((item) => item.id === id);
-    if (tab && expandButton.getAttribute("aria-pressed") !== "true") player.setMode(tab.mode);
-    if (ed.selection && ((ed.selection.kind === "text" && id !== "text" && id !== "subtitles") || (ed.selection.kind === "zoom" && id !== "zoom"))) {
-      ed.selection = null;
-      timeline.refresh();
-    }
-    renderPanel();
-  }
-
-  tabs.addEventListener("keydown", (event) => {
-    const index = TABS.findIndex((tab) => tab.id === ed.tab);
-    const last = TABS.length - 1;
-    let target: number;
-    if (event.key === "ArrowRight") target = index === last ? 0 : index + 1;
-    else if (event.key === "ArrowLeft") target = index === 0 ? last : index - 1;
-    else if (event.key === "Home") target = 0;
-    else if (event.key === "End") target = last;
-    else return;
-    event.preventDefault();
-    const next = tabButtons[target];
-    if (!next) return;
-    setTab(next.id);
-    next.el.focus();
-  });
-
-  function renderPanel(): void {
-    if (!ed.project) return;
-    const panel = panels[ed.tab];
-    const scroll = panel.root.scrollTop;
-    const active = document.activeElement;
-    const activeLabel = active && panel.root.contains(active) ? active.getAttribute("aria-label") : null;
-    const listTops = new Map([...panel.root.querySelectorAll(".list[role=listbox]")].map((el) => [el.getAttribute("aria-label"), el.scrollTop]));
-    panel.render();
-    if (panelHost.firstChild !== panel.root) clear(panelHost).append(panel.root);
-    panel.root.scrollTop = scroll;
-    const picked = JSON.stringify(ed.selection ?? null);
-    const hasMoved = picked !== pickedBy.get(ed.tab);
-    pickedBy.set(ed.tab, picked);
-    for (const list of panel.root.querySelectorAll(".list[role=listbox]")) {
-      list.scrollTop = listTops.get(list.getAttribute("aria-label")) ?? 0;
-      const on = list.querySelector('.item[aria-selected="true"]');
-      if (!on || !hasMoved) continue;
-      reveal(list, on);
-      let block: Element = list;
-      while (block.parentElement && block.parentElement !== panel.root) block = block.parentElement;
-      if (block.nextElementSibling) reveal(panel.root, block.nextElementSibling);
-    }
-    if (hasMoved && ed.tab === "trim" && ed.selection?.kind === "marker") {
-      const list = panel.root.querySelector<HTMLElement>(".marker-list");
-      const row = list?.querySelector<HTMLElement>('[data-selected="true"]');
-      if (list && row) {
-        reveal(list, row);
-        reveal(panel.root, list);
-      }
-    }
-    if (activeLabel) {
-      const again = panel.root.querySelector(`[aria-label="${CSS.escape(activeLabel)}"]`);
-      if (again instanceof HTMLElement) again.focus();
-    }
-  }
-
   function updateBar(): void {
+    edits.schedule();
+    updateSelection();
     undoButton.disabled = !ed.history.canUndo;
     redoButton.disabled = !ed.history.canRedo;
     if (ed.project) {
@@ -408,6 +321,7 @@ function editorPage(root: HTMLElement, path: string): PageHandle {
     step,
     loopButton,
     expandButton,
+    rangeButton,
     timeEl,
   });
   document.addEventListener("keydown", onKey, true);
@@ -447,8 +361,7 @@ function editorPage(root: HTMLElement, path: string): PageHandle {
     player.layout();
     timeline.layout();
     timeline.filmstrip.load(video.currentSrc || video.src, duration);
-    panels.subtitles.begin();
-    void loadPeaks().catch(warn);
+    subtitles.begin();
     void showExport(false).catch(warn);
   }
 
@@ -463,18 +376,6 @@ function editorPage(root: HTMLElement, path: string): PageHandle {
     if (!isAlive || document.querySelector("dialog[open]") || (!isAsked && !job)) return;
     player.pause();
     openExport(ed, { job });
-  }
-
-  async function loadPeaks(): Promise<void> {
-    const track = ed.info?.audio[0];
-    if (!track) return;
-    try {
-      const buckets = clamp(Math.round(ed.duration * 40), 400, 8000);
-      const res = await api.get("/api/peaks" + query({ path, track: track.index, buckets }), isPeaksResponse, { signal: clipSignal() });
-      if (isAlive) timeline.setPeaks(res.peaks);
-    } catch (err) {
-      if (isAlive) warn(err);
-    }
   }
 
   async function openClip(): Promise<void> {
@@ -578,11 +479,12 @@ function editorPage(root: HTMLElement, path: string): PageHandle {
       void api.send("POST", `/api/jobs/${previewJob}/cancel`, {}, { keepalive: true }).catch(warn);
     }
     leaving.abort();
-    panels.subtitles.stop();
+    subtitles.stop();
     saveNow();
     stopAutosave();
     window.removeEventListener("pagehide", cleanup);
     document.removeEventListener("keydown", onKey, true);
+    edits.destroy();
     player.destroy();
     timeline.destroy();
     for (const el of document.querySelectorAll("dialog[open]")) if (el instanceof HTMLDialogElement) el.close();

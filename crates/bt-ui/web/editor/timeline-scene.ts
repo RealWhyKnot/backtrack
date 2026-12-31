@@ -26,13 +26,19 @@ export type Lanes = { ruler: number; main: [number, number]; zoom: [number, numb
 
 export type TextRow = { layer: TextLayer; row: number };
 
-export function lanesFor(height: number, dpr: number): Lanes {
+export function audioMode(scene: Scene): boolean {
+  return scene.ed.tab === "audio" && !!scene.ed.info && !!scene.ed.project?.audio.length;
+}
+
+export function lanesFor(scene: Scene): Lanes {
+  const height = scene.canvas.height;
+  const dpr = scene.dpr;
   const ruler = Math.round(20 * dpr);
   const textH = Math.round(30 * dpr);
   const zoomH = Math.round(16 * dpr);
   const gap = Math.round(4 * dpr);
   const mainTop = ruler + gap;
-  const mainBottom = height - textH - zoomH - gap * 3;
+  const mainBottom = audioMode(scene) ? height - gap : height - textH - zoomH - gap * 3;
   const zoomTop = mainBottom + gap;
   const textTop = zoomTop + zoomH + gap;
   return { ruler, main: [mainTop, mainBottom], zoom: [zoomTop, zoomTop + zoomH], text: [textTop, textTop + textH - gap] };

@@ -30,6 +30,10 @@
   border-color: var(--line);
 }
 
+.selection-actions > button {
+  flex: 1;
+}
+
 .move-presets button:is(:hover, :focus-visible),
 .text-presets button:is(:hover, :focus-visible) {
   background: var(--accent-bg);
@@ -100,6 +104,18 @@
 
 .trim-tools .pair {
   gap: 12px;
+}
+
+.trim-selection {
+  display: grid;
+  gap: 8px;
+  color: var(--ice);
+}
+
+.selection-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .trim-tools .row {

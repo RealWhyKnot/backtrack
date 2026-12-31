@@ -5,12 +5,13 @@ import type { EditorHost } from "./host.ts";
 import { addMarker, jumpMarker } from "./markers.ts";
 import type { Player } from "./player.ts";
 import { removeSelected } from "./remove-selected.ts";
+import { jumpEdit, markSelection } from "./selection.ts";
 import { showShortcuts } from "./shortcuts.ts";
 import type { Timeline } from "./timeline.ts";
 
 type KeyboardActions = BarActions &
   Pick<TransportActions, "step" | "markIn" | "markOut" | "split"> &
-  Pick<TransportParts, "loopButton" | "expandButton" | "timeEl">;
+  Pick<TransportParts, "loopButton" | "expandButton" | "rangeButton" | "timeEl">;
 
 export function editorKeys(ed: Editor, host: EditorHost, player: Player, timeline: Timeline, actions: KeyboardActions): (event: KeyboardEvent) => void {
   const { undo, redo, startExport, markIn, markOut, split, step, loopButton, expandButton, timeEl } = actions;
@@ -26,7 +27,13 @@ export function editorKeys(ed: Editor, host: EditorHost, player: Player, timelin
     else if (isCtrl && key.toLowerCase() === "e") startExport();
     else if (isCtrl && key.toLowerCase() === "g") timeEl.click();
     else if (isCtrl) isHandled = false;
-    else if (key === " " || key === "k" || key === "K") {
+    else if (event.altKey && (key === "ArrowLeft" || key === "ArrowRight")) jumpEdit(host, key === "ArrowLeft" ? -1 : 1);
+    else if (event.shiftKey && key === " ") player.playSelection();
+    else if (event.shiftKey && (key.toLowerCase() === "i" || key.toLowerCase() === "o")) markSelection(host, key.toLowerCase() === "i" ? "start" : "end");
+    else if (key.toLowerCase() === "z") {
+      if (event.shiftKey) timeline.fit();
+      else timeline.zoomSelection();
+    } else if (key === " " || key === "k" || key === "K") {
       if (key === " ") ed.togglePlay();
       else player.pause();
     } else if (key === "l" || key === "L") player.forward();
@@ -58,8 +65,10 @@ export function editorKeys(ed: Editor, host: EditorHost, player: Player, timelin
     else if (key === "-" || key === "_") timeline.zoomBy(0.66);
     else if (key === "?") showShortcuts();
     else if (key === "Escape" && expandButton.getAttribute("aria-pressed") === "true") expandButton.click();
-    else if (key === "Escape" && ed.selection) ed.select(null);
-    else isHandled = false;
+    else if (key === "Escape" && (ed.selection || timeline.isSelecting())) {
+      if (timeline.isSelecting()) actions.rangeButton.click();
+      ed.select(null);
+    } else isHandled = false;
     if (isHandled) {
       event.preventDefault();
       event.stopPropagation();

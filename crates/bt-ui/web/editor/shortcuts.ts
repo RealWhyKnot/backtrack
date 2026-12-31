@@ -3,6 +3,7 @@ import { elem, button, modal } from "../dom.ts";
 const SHORTCUTS = [
   ["Ctrl + O", "Open a video"],
   ["Space", "Play or pause"],
+  ["Shift + Space", "Play the selection"],
   ["K", "Pause"],
   ["F / Esc", "Expand or restore the preview"],
   ["Ctrl + G", "Go to a source time"],
@@ -13,12 +14,17 @@ const SHORTCUTS = [
   ["J", "Play backwards, press again to go faster"],
   ["Left / Right", "One frame back or forward"],
   ["Shift + Left / Right", "One second back or forward"],
+  ["Alt + Left / Right", "Previous or next edit"],
+  ["Shift + drag", "Select video or fade an audio track"],
+  ["Drag up / down", "Adjust an audio range’s volume"],
+  ["Shift + I / O", "Mark the start or end of a selection"],
   ["Home / End", "Go to the start or end of the clip"],
   ["I / O", "Set the start or end at the playhead"],
   ["S", "Split at the playhead"],
   ["Delete", "Remove the selected part, point or text"],
   ["Ctrl + Z / Ctrl + Y", "Undo or redo"],
   ["+ / -", "Zoom the timeline in or out"],
+  ["Z / Shift + Z", "Zoom to selection or show the whole clip"],
   ["Ctrl + E", "Export"],
 ] as const;
 

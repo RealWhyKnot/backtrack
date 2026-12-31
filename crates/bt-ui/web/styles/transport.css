@@ -2,7 +2,8 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 8px var(--gutter);
+  padding-block: 8px;
+  padding-inline: max(var(--gutter), calc((100% - 1240px) / 2));
   border-block: 1px solid var(--line);
   background: var(--panel);
   min-width: 0;
@@ -16,14 +17,25 @@
   isolation: isolate;
 }
 
-.transport .icon {
-  width: var(--control);
-  height: var(--control);
-}
-
 :where(.transport) button {
   background: transparent;
   border-color: transparent;
+}
+
+.selection-tools {
+  display: flex;
+  gap: 4px;
+  background: var(--accent-bg);
+  border-radius: var(--radius);
+}
+
+.selection-tools button {
+  color: var(--accent-strong);
+}
+
+.transport .icon {
+  width: var(--control);
+  height: var(--control);
 }
 
 .transport .small {
@@ -163,11 +175,12 @@
 }
 
 .editor:has(.expand-button[aria-pressed="true"]) .ed-main {
+  max-width: none;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
 }
 
-.editor:has(.expand-button[aria-pressed="true"]) :is(.ed-side, .ed-bar, .timeline-wrap, .timeline, .timeline-tools) {
+.editor:has(.expand-button[aria-pressed="true"]) :is(.ed-side, .edit-rail, .ed-bar, .timeline-wrap, .timeline, .timeline-tools) {
   display: none;
 }
 
@@ -194,9 +207,20 @@
   }
 }
 
-@media (width <= 960px) {
+@media (width <= 1120px) {
   .transport .time:not(.time-display) {
     display: none;
+  }
+}
+
+@media (width <= 1024px) {
+  .transport .rate:empty,
+  .select-range span {
+    display: none;
+  }
+
+  .transport .select-range {
+    padding-inline: 4px;
   }
 }
 
@@ -206,7 +230,7 @@
   }
 }
 
-@media (width <= 795px) {
+@media (width <= 940px) {
   .transport .small span {
     display: none;
   }
@@ -219,7 +243,7 @@
 @media (width <= 740px) {
   .transport {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto var(--control);
+    grid-template-columns: minmax(0, 1fr) auto auto var(--control);
     padding-block: 4px;
     row-gap: 4px;
   }
@@ -230,6 +254,14 @@
 
   .transport :is(.spacer, .sep) {
     display: none;
+  }
+
+  .timeline-tools {
+    grid-column: 3;
+  }
+
+  .transport .expand-button {
+    grid-column: 4;
   }
 
   .transport .time-display {
@@ -248,6 +280,17 @@
 @media (width <= 400px) {
   .transport {
     padding-inline: 8px;
+  }
+}
+
+@media (width <= 460px) {
+  .transport:has(.selection-tools:not([hidden])) {
+    --control: 26px;
+  }
+
+  .timeline-tools {
+    padding-right: 4px;
+    margin-right: 0;
   }
 }
 

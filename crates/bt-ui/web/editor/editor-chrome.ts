@@ -3,6 +3,7 @@ import { openFileDialog, go } from "../app.ts";
 import { warn } from "./errors.ts";
 import type { Editor } from "./context.ts";
 import { showShortcuts } from "./shortcuts.ts";
+import { selectedSpan } from "./selection.ts";
 
 export type BarParts = {
   bar: HTMLDivElement;
@@ -26,19 +27,17 @@ export function buildBar(path: string, actions: BarActions): BarParts {
   const bar = elem(
     "div",
     { class: "ed-bar" },
-    icon("film"),
+    iconButton("open", "Open another video", {
+      cls: "quiet",
+      title: "Open another video (Ctrl+O)",
+      onclick: () => void openFileDialog().catch(warn),
+    }),
     titleEl,
     infoEl,
     ffButton,
     elem(
       "div",
       { class: "ed-bar-actions", role: "group", "aria-label": "File and edit" },
-      iconButton("open", "Open another video", {
-        title: "Open another video (Ctrl+O)",
-        onclick: () => {
-          void openFileDialog().catch(warn);
-        },
-      }),
       undoButton,
       redoButton,
       iconButton("keyboard", "Keyboard shortcuts", { onclick: () => showShortcuts() }),
@@ -49,6 +48,8 @@ export function buildBar(path: string, actions: BarActions): BarParts {
 }
 
 export type TransportParts = {
+  updateSelection: () => void;
+  rangeButton: HTMLButtonElement;
   transport: HTMLDivElement;
   playButton: HTMLButtonElement;
   timeEl: HTMLButtonElement;
@@ -59,6 +60,8 @@ export type TransportParts = {
 };
 
 export type TransportActions = {
+  playSelection: () => void;
+  zoomSelection: () => void;
   togglePlay: () => void;
   step: (count: number) => void;
   markIn: () => void;
@@ -106,6 +109,28 @@ export function buildTransport(ed: Editor, actions: TransportActions): Transport
     },
   });
   const lengthEl = elem("span", { class: "time" });
+  const rangeButton = button(
+    "Select",
+    {
+      cls: "select-range small",
+      title: "Select a range on the timeline (Shift+drag)",
+      "aria-pressed": "false",
+      onclick: () => {
+        const isOn = rangeButton.getAttribute("aria-pressed") !== "true";
+        rangeButton.setAttribute("aria-pressed", String(isOn));
+      },
+    },
+    "fit"
+  );
+  const selection = elem(
+    "div",
+    { class: "selection-tools", hidden: true },
+    iconButton("play", "Play selection (Shift+Space)", { onclick: actions.playSelection }),
+    iconButton("zoomIn", "Zoom to selection (Z)", { onclick: actions.zoomSelection })
+  );
+  const updateSelection = () => {
+    selection.hidden = !selectedSpan(ed);
+  };
   const transport = elem(
     "div",
     { class: "transport" },
@@ -126,8 +151,10 @@ export function buildTransport(ed: Editor, actions: TransportActions): Transport
       button("Start", { cls: "small", title: "Set the start at the playhead (I)", onclick: () => actions.markIn() }, "markIn"),
       button("End", { cls: "small", title: "Set the end at the playhead (O)", onclick: () => actions.markOut() }, "markOut"),
       button("Split", { cls: "small", title: "Split at the playhead (S)", onclick: () => actions.split() }, "split"),
+      rangeButton,
       iconButton("marker", "Add marker (M)", { cls: "mark-button", onclick: () => actions.addMarker() })
     ),
+    selection,
     elem("span", { class: "sep" }),
     lengthEl,
     elem("div", { class: "spacer" }),
@@ -141,7 +168,7 @@ export function buildTransport(ed: Editor, actions: TransportActions): Transport
     ),
     expandButton
   );
-  return { transport, playButton, timeEl, rateEl, lengthEl, loopButton, expandButton };
+  return { transport, playButton, timeEl, rateEl, lengthEl, loopButton, expandButton, rangeButton, updateSelection };
 }
 
 function goToTime(ed: Editor): void {

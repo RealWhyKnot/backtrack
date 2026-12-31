@@ -2,10 +2,10 @@ import { fmtTime, clamp } from "../dom.ts";
 import type { Selection } from "./host.ts";
 import { segments, EPS } from "./model.ts";
 import type { Project } from "./model.ts";
-import { HANDLE_PX, lanesFor, textRowsOf } from "./timeline-scene.ts";
+import { audioMode, HANDLE_PX, lanesFor, textRowsOf } from "./timeline-scene.ts";
 import type { Lanes, Scene } from "./timeline-scene.ts";
 
-const STEPS = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
+const STEPS = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
 const LAST_STEP = 600;
 
 type Pane = {
@@ -56,7 +56,7 @@ function drawRuler({ ctx, scene, lanes, width, height, d: delta }: Pane): void {
   ctx.textAlign = "left";
   for (let time = Math.ceil(view.start / step) * step; time <= view.end; time += step) {
     const posX = scene.xAt(time);
-    const label = fmtTime(time, step < 1 ? 1 : 0);
+    const label = fmtTime(time, step < 0.1 ? 2 : step < 1 ? 1 : 0);
     const start = Math.max(12 * delta, posX + 8 * delta);
     if (start + ctx.measureText(label).width < width) ctx.fillText(label, start, 8 * delta);
   }
@@ -78,13 +78,44 @@ function drawSegmentBorders({ ctx, scene, p: project, sel, lanes, width, d: delt
   }
 }
 
-function drawWave({ ctx, scene, lanes, width, d: delta }: Pane): void {
-  const peaks = scene.peaks;
+function drawSelection({ ctx, scene, sel, lanes, width, d: scale }: Pane): void {
+  if (sel?.kind !== "range") return;
+  const left = scene.xAt(sel.start);
+  const right = scene.xAt(sel.end);
+  const [top, bottom] = lanes.main;
+  if (right < 0 || left > width) return;
+  ctx.fillStyle = scene.colors.segSel;
+  ctx.globalAlpha = 0.22;
+  ctx.fillRect(left, top, right - left, bottom - top);
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = scene.colors.segSel;
+  ctx.lineWidth = 2 * scale;
+  ctx.strokeRect(left, top, right - left, bottom - top);
+  const label = fmtTime(sel.end - sel.start);
+  ctx.font = `600 ${12 * scale}px ${scene.colors.mono}`;
+  const tagWidth = ctx.measureText(label).width + 12 * scale;
+  const center = (Math.max(0, left) + Math.min(right, width)) / 2;
+  if (Math.min(right, width) - Math.max(0, left) < tagWidth + 4 * scale) return;
+  ctx.fillStyle = scene.colors.seg;
+  ctx.fillRect(center - tagWidth / 2, top + 4 * scale, tagWidth, 20 * scale);
+  ctx.fillStyle = scene.colors.headEdge;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, center, top + 14 * scale);
+}
+
+function drawWave({ ctx, scene, lanes, d: delta }: Pane): void {
+  const peaks = audioMode(scene) ? null : scene.peaks;
   const [top, mb] = lanes.main;
   const bottom = Math.round(top + (mb - top) * (peaks?.length ? 0.6 : 1)) - 2 * delta;
   const hasFrames = scene.filmstrip.draw(ctx, scene, top + 2 * delta, bottom);
   if (!peaks?.length) return;
-  const mt = hasFrames ? bottom : top;
+  drawPeaks(ctx, scene, peaks, hasFrames ? bottom : top, mb);
+}
+
+export function drawPeaks(ctx: CanvasRenderingContext2D, scene: Scene, peaks: readonly number[], mt: number, mb: number): void {
+  const delta = scene.dpr;
+  const width = scene.canvas.width;
   const mh = mb - mt;
   const count = peaks.length;
   const dur = scene.ed.duration;
@@ -295,7 +326,7 @@ export function drawBackdrop(scene: Scene, backdrop: HTMLCanvasElement, project:
     scene,
     p: project,
     sel: null,
-    lanes: lanesFor(scene.canvas.height, scene.dpr),
+    lanes: lanesFor(scene),
     width: backdrop.width,
     height: backdrop.height,
     d: scene.dpr,
@@ -322,7 +353,7 @@ export function drawBase(scene: Scene, base: HTMLCanvasElement, backdrop: HTMLCa
     scene,
     p: project,
     sel: scene.ed.selection,
-    lanes: lanesFor(scene.canvas.height, scene.dpr),
+    lanes: lanesFor(scene),
     width: base.width,
     height: base.height,
     d: scene.dpr,
@@ -332,11 +363,14 @@ export function drawBase(scene: Scene, base: HTMLCanvasElement, backdrop: HTMLCa
   drawSegmentBorders(pane);
   drawOutside(pane);
   drawCuts(pane);
+  drawSelection(pane);
   drawSplits(pane);
   drawTrimHandles(pane);
   drawMarkers(pane);
-  drawZoomLane(pane);
-  drawTextLane(pane);
+  if (!audioMode(scene)) {
+    drawZoomLane(pane);
+    drawTextLane(pane);
+  }
 }
 
 function firstLine(text: string): string {

@@ -5,7 +5,7 @@ import { isExportOptionsResponse, isFastTrimResponse, isJobStartResponse, isJobs
 import type { Editor } from "./context.ts";
 import { messageOf } from "../error-message.ts";
 import { warn, wasCancelled } from "./errors.ts";
-import { presetCrop, cropRatioOf, toSaved, type Format } from "./model.ts";
+import { presetCrop, cropRatioOf, toExport, type Format } from "./model.ts";
 import { renderOverlays } from "./text.ts";
 import { PROCESSOR_RETRY, problemBody, troubleOf, type ExportTrouble } from "./export-problem.ts";
 import { CODECS, PRESETS, footerOf, presetOf, row, type Preset } from "./export-presets.ts";
@@ -390,7 +390,7 @@ export function openExport(ed: Editor, { job }: { job?: Job | undefined } = {}):
     try {
       const project = ed.project;
       if (!project) return;
-      const loaded = await api.post("/api/export/options", { project: toSaved(project) }, isExportOptionsResponse);
+      const loaded = await api.post("/api/export/options", { project: toExport(project) }, isExportOptionsResponse);
       options = loaded;
       if (!outPath) {
         outPath = withExtension(loaded.output || loaded.default_output, ed.project?.output.format ?? "mp4");
@@ -442,7 +442,7 @@ export function openExport(ed: Editor, { job }: { job?: Job | undefined } = {}):
     );
     const current = ed.project;
     if (!current) return;
-    const project = toSaved(current);
+    const project = toExport(current);
     exportButton.disabled = true;
     try {
       if (isFast) {
@@ -453,7 +453,7 @@ export function openExport(ed: Editor, { job }: { job?: Job | undefined } = {}):
       }
       const size = exportSize(current, ed.src);
       if (project.crop && project.output.height === null) project.output.height = size.h;
-      const overlays = await renderOverlays(current, size);
+      const overlays = await renderOverlays(project, size);
       const result = await api.post("/api/export", { project, overlays, overwrite: shouldOverwrite }, isJobStartResponse);
       await follow(result.job, 0);
     } catch (err) {

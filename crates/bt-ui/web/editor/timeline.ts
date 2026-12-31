@@ -2,6 +2,8 @@ import { elem, fmtTime, clamp } from "../dom.ts";
 import type { Editor } from "./context.ts";
 import { EPS } from "./model.ts";
 import { Filmstrip } from "./filmstrip.ts";
+import { AudioLanes } from "./audio-lanes.ts";
+import { minimumTrim, selectedSpan } from "./selection.ts";
 import { drawBackdrop, drawBase } from "./timeline-draw.ts";
 import { hitAt, snapTime } from "./timeline-hit.ts";
 import type { Hit, SnapSkip, TextEdge, TimelinePoint, TrimSide } from "./timeline-hit.ts";
@@ -9,6 +11,7 @@ import { HANDLE_PX, timelineColors } from "./timeline-scene.ts";
 import type { Scene, View } from "./timeline-scene.ts";
 
 type DragKind =
+  | { kind: "range"; from: number }
   | { kind: "trim"; which: TrimSide; self: number }
   | { kind: "zoom"; t: number; self: number; from: number }
   | { kind: "text"; id: string; edge: TextEdge; from: number; start: { s: number; e: number } }
@@ -33,7 +36,8 @@ export class Timeline implements Scene {
   readonly playhead: HTMLDivElement;
   readonly resize: ResizeObserver;
   view: View = { start: 0, end: 1 };
-  peaks: readonly number[] | null = null;
+  readonly isSelecting: () => boolean;
+  private readonly audio = new AudioLanes(this, () => this.refresh());
   dpr = window.devicePixelRatio || 1;
   drag: DragState | null = null;
   isDirty = true;
@@ -41,19 +45,19 @@ export class Timeline implements Scene {
   private cursor = "";
   private headPx = Number.NaN;
   private backdropKey = "";
-  private peaksVersion = 0;
   private ariaAt = 0;
   private ariaMax = "";
   private ariaNow = "";
   private ariaText = "";
 
-  constructor(ed: Editor) {
+  constructor(ed: Editor, isSelecting: () => boolean) {
     this.ed = ed;
+    this.isSelecting = isSelecting;
     this.canvas = elem("canvas", { class: "timeline", tabindex: "0", "data-focus-home": "", role: "slider", "aria-label": "Timeline", "aria-valuemin": "0" });
     this.ctx = canvasContext(this.canvas);
     this.backdrop = document.createElement("canvas");
     this.playhead = elem("div", { class: "timeline-head", "aria-hidden": "true" }, elem("span", { class: "timeline-head-cap" }));
-    this.root = elem("div", { class: "timeline-wrap" }, this.canvas, this.playhead);
+    this.root = elem("div", { class: "timeline-wrap" }, this.canvas, this.audio.root, this.playhead);
     this.resize = new ResizeObserver(() => {
       this.layout();
     });
@@ -70,7 +74,7 @@ export class Timeline implements Scene {
     this.canvas.addEventListener("pointercancel", (event) => {
       this.pointerUp(event);
     });
-    this.canvas.addEventListener(
+    this.root.addEventListener(
       "wheel",
       (event) => {
         this.wheel(event);
@@ -80,15 +84,15 @@ export class Timeline implements Scene {
   }
 
   destroy(): void {
+    this.audio.destroy();
     this.filmstrip.destroy();
     this.resize.disconnect();
     cancelAnimationFrame(this.pending);
   }
 
-  setPeaks(peaks: readonly number[] | null): void {
-    this.peaks = peaks;
-    this.peaksVersion++;
-    this.refresh();
+  get peaks(): readonly number[] | null {
+    const first = this.ed.info?.audio[0];
+    return first ? (this.audio.peaks(first.index) ?? null) : null;
   }
 
   fit(): void {
@@ -96,10 +100,21 @@ export class Timeline implements Scene {
     this.refresh();
   }
 
+  zoomSelection(): void {
+    const span = selectedSpan(this.ed);
+    if (!span) return;
+    const width = Math.min(this.ed.duration, Math.max((span.end - span.start) * 1.25, this.ed.frame() * 8));
+    const start = clamp((span.start + span.end - width) / 2, 0, this.ed.duration - width);
+    this.ed.pause();
+    if (this.ed.time() < span.start || this.ed.time() > span.end) this.ed.seek(span.start);
+    this.view = { start, end: start + width };
+    this.refresh();
+  }
+
   zoomBy(factor: number, around?: number): void {
     const dur = this.ed.duration;
     const span = this.view.end - this.view.start;
-    const minSpan = Math.min(dur, Math.max(0.5, 40 * this.ed.frame()));
+    const minSpan = Math.min(dur, Math.max(0.05, 4 * this.ed.frame()));
     const next = clamp(span / factor, minSpan, dur);
     const at = around ?? this.ed.time();
     const file = span > 0 ? (at - this.view.start) / span : 0.5;
@@ -120,6 +135,7 @@ export class Timeline implements Scene {
   }
 
   layout(): void {
+    this.audio.sync(this.root);
     const rect = this.canvas.getBoundingClientRect();
     this.dpr = window.devicePixelRatio || 1;
     const width = Math.max(1, Math.round(rect.width * this.dpr));
@@ -170,12 +186,14 @@ export class Timeline implements Scene {
     const project = this.ed.project;
     if (!project) return;
     if (this.isDirty) {
-      const key = `${this.canvas.width}x${this.canvas.height}|${this.dpr}|${this.view.start.toFixed(6)}..${this.view.end.toFixed(6)}|${this.ed.duration.toFixed(4)}|${this.peaksVersion}|${this.filmstrip.version}`;
+      this.audio.sync(this.root);
+      const key = `${this.canvas.width}x${this.canvas.height}|${this.dpr}|${this.view.start.toFixed(6)}..${this.view.end.toFixed(6)}|${this.ed.duration.toFixed(4)}|${this.audio.version}|${this.filmstrip.version}`;
       if (this.backdropKey !== key) {
         this.backdropKey = key;
         drawBackdrop(this, this.backdrop, project);
       }
       drawBase(this, this.canvas, this.backdrop, project);
+      this.audio.draw();
       this.isDirty = false;
     }
     const now = this.ed.time();
@@ -222,6 +240,10 @@ export class Timeline implements Scene {
   startDrag(hit: Hit | null, pt: TimelinePoint, event: PointerEvent): DragKind | null {
     const project = this.ed.project;
     if (!project) return null;
+    if (event.shiftKey || this.isSelecting()) {
+      this.ed.pause();
+      return { kind: "range", from: this.snap(clamp(pt.t, 0, this.ed.duration), event) };
+    }
     if (hit?.kind === "trim") {
       this.ed.pause();
       return { kind: "trim", which: hit.which, self: project.trim[hit.which] };
@@ -249,7 +271,7 @@ export class Timeline implements Scene {
       return { kind: "seek" };
     }
     const kind = this.ed.selection?.kind;
-    if (kind === "segment" || kind === "cut" || kind === "split" || kind === "marker") this.ed.select(null);
+    if (kind === "segment" || kind === "cut" || kind === "split" || kind === "marker" || kind === "range" || kind === "audio") this.ed.select(null);
     this.ed.seek(this.snap(clamp(pt.t, 0, this.ed.duration), event, { playhead: true }));
     return { kind: "seek" };
   }
@@ -277,7 +299,8 @@ export class Timeline implements Scene {
       const hint = marker ? `${marker.label || "Marker"} · ${fmtTime(marker.t)}` : "";
       if (this.canvas.title !== hint) this.canvas.title = hint;
       let cursor = "default";
-      if (hit && (hit.kind === "trim" || (hit.kind === "text" && hit.edge !== "move"))) cursor = "ew-resize";
+      if (event.shiftKey || this.isSelecting()) cursor = "crosshair";
+      else if (hit && (hit.kind === "trim" || (hit.kind === "text" && hit.edge !== "move"))) cursor = "ew-resize";
       else if (hit && (hit.kind === "zoom" || hit.kind === "text")) cursor = "grab";
       else if (hit) cursor = "pointer";
       if (this.cursor !== cursor) {
@@ -289,14 +312,17 @@ export class Timeline implements Scene {
     if (!drag.hasMoved && Math.abs(pt.px - drag.x) < 3 * this.dpr) return;
     drag.hasMoved = true;
     const dur = this.ed.duration;
-    const minLen = Math.max(0.1, this.ed.frame() * 3);
-    if (drag.kind === "seek") {
+    if (drag.kind === "range") {
+      const at = this.snap(clamp(pt.t, 0, dur), event);
+      this.ed.select({ kind: "range", start: Math.min(at, drag.from), end: Math.max(at, drag.from) }, { quiet: true });
+    } else if (drag.kind === "seek") {
       this.ed.seekLive(this.snap(clamp(pt.t, 0, dur), event, { playhead: true }));
     } else if (drag.kind === "trim") {
+      const minLen = minimumTrim(project.trim, this.ed.frame());
       let time = this.snap(clamp(pt.t, 0, dur), event, { trim: drag.which, quiet: true });
       if (drag.which === "start") time = Math.min(time, project.trim.end - minLen);
       else time = Math.max(time, project.trim.start + minLen);
-      const at = time;
+      const at = clamp(time, 0, dur);
       this.ed.edit(
         (pr) => {
           pr.trim[drag.which] = at;
@@ -304,7 +330,7 @@ export class Timeline implements Scene {
         `trim-${drag.which}`,
         { panel: "sync" }
       );
-      this.ed.seekLive(time);
+      this.ed.seekLive(at);
     } else if (drag.kind === "zoom") {
       const time = this.snap(clamp(pt.t, 0, dur), event, { zoomT: drag.t });
       if (project.zoom.some((key) => Math.abs(key.t - time) < EPS && Math.abs(key.t - drag.t) > EPS)) return;
@@ -328,6 +354,7 @@ export class Timeline implements Scene {
         (pr) => {
           const layer = pr.texts.find((layer) => layer.id === drag.id);
           if (!layer) return;
+          const minimum = Math.min(0.1, drag.start.e - drag.start.s);
           if (drag.edge === "move") {
             const len = drag.start.e - drag.start.s;
             let start = clamp(drag.start.s + delta, 0, dur - len);
@@ -338,9 +365,9 @@ export class Timeline implements Scene {
             layer.start = clamp(start, 0, dur - len);
             layer.end = layer.start + len;
           } else if (drag.edge === "start") {
-            layer.start = clamp(this.snap(drag.start.s + delta, event, { textId: drag.id }), 0, layer.end - 0.1);
+            layer.start = clamp(this.snap(drag.start.s + delta, event, { textId: drag.id }), 0, layer.end - minimum);
           } else {
-            layer.end = clamp(this.snap(drag.start.e + delta, event, { textId: drag.id }), layer.start + 0.1, dur);
+            layer.end = clamp(this.snap(drag.start.e + delta, event, { textId: drag.id }), layer.start + minimum, dur);
           }
         },
         `text-time-${drag.id}`,
@@ -354,6 +381,17 @@ export class Timeline implements Scene {
     const drag = this.drag;
     this.drag = null;
     if (this.canvas.hasPointerCapture(event.pointerId)) this.canvas.releasePointerCapture(event.pointerId);
+    if (drag.kind === "range") {
+      const selected = this.ed.selection;
+      if (event.type === "pointercancel" || !drag.hasMoved || selected?.kind !== "range" || selected.end - selected.start < this.ed.frame() - EPS) {
+        this.ed.select(null);
+        if (event.type !== "pointercancel") this.ed.seek(drag.from);
+      } else {
+        this.ed.select(selected);
+        this.ed.seek(selected.start);
+      }
+      return;
+    }
     if (drag.hasMoved && drag.kind !== "seek") this.ed.settle();
     if (!drag.hasMoved && drag.kind === "text") {
       const layer = this.ed.project?.texts.find((layer) => layer.id === drag.id);

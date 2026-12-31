@@ -18,12 +18,12 @@ export type Hit =
 
 export type TimelinePoint = { px: number; py: number; t: number };
 
-export type SnapSkip = { trim?: TrimSide; zoomT?: number; textId?: string; playhead?: boolean; quiet?: boolean };
+export type SnapSkip = { trim?: TrimSide; zoomT?: number; textId?: string; audioIndex?: number; playhead?: boolean; quiet?: boolean };
 
 export function hitAt(scene: Scene, pt: TimelinePoint): Hit | null {
   const project = scene.ed.project;
   if (!project) throw new Error("The editor has no project yet");
-  const dpr = lanesFor(scene.canvas.height, scene.dpr);
+  const dpr = lanesFor(scene);
   const { px, py } = pt;
   const scale = scene.dpr;
   if (py <= dpr.ruler) {
@@ -80,6 +80,7 @@ function snapTargets(scene: Scene, skip: SnapSkip): number[] {
   for (const key of project.zoom) if (skip.zoomT === undefined || Math.abs(key.t - skip.zoomT) > EPS) out.push(key.t);
   for (const cut of project.cuts) out.push(cut.start, cut.end);
   for (const layer of project.texts) if (layer.id !== skip.textId) out.push(layer.start, layer.end);
+  for (const [index, range] of project.audio_ranges.entries()) if (index !== skip.audioIndex) out.push(range.start, range.end);
   if (!skip.playhead) out.push(scene.ed.time());
   return out;
 }
