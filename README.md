@@ -36,6 +36,22 @@ Only one copy runs per Windows sign-in, and uninstalling from Windows Settings k
 
 You can also turn on Xbox controller saving (`Back` + `Start`, or `View` + `Menu`) or offline voice commands ("Backtrack, clip that") in Settings.
 
+## Editing audio
+
+To mute your mic and keep the game audio, open **Audio**, choose **Separate**, and drag across the microphone waveform. You can add up to 500 ranges per clip. If the recording only has a mixed track, changes affect everything on it.
+
+![A muted stretch of the microphone track and a dip to 25% on the game track](.github/assets/audio-tracks.png)
+
+| To                    | On the waveform                                               |
+| --------------------- | ------------------------------------------------------------- |
+| Adjust the volume     | Drag a range up or down                                       |
+| Move it               | Drag left or right                                            |
+| Fade out              | Hold `Shift` and drag to the right                            |
+| Fade in               | Hold `Shift` and drag to the left                             |
+| Fade down and back up | Select a range, choose **Dip**, then drag the two top handles |
+
+**Preview range** plays a second on either side so you can hear how the edit sounds.
+
 ## What it does
 
 - Detects games automatically, with desktop capture and Always/Never record lists.
