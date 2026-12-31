@@ -5,7 +5,7 @@ use bt_num::saturate;
 use crate::{AudioRange, MediaInfo, Output, Project, Rect, Span, TextLayer};
 
 pub(crate) const MIN_SEGMENT: f64 = 0.02;
-pub(crate) const MIN_ZOOM: f64 = 0.25;
+const MIN_ZOOM: f64 = 0.2;
 pub(crate) const MAX_VOLUME: f32 = 4.0;
 const MAX_AUDIO_RANGES: usize = 500;
 const EDGE: f64 = 0.05;
@@ -229,7 +229,7 @@ impl Project {
             } else if key.rect.width < MIN_ZOOM - RECT_SLACK
                 || key.rect.height < MIN_ZOOM - RECT_SLACK
             {
-                problems.add("A zoom area is too small. The closest zoom is 4x.");
+                problems.add("A zoom area is too small. The closest zoom is 5x.");
             } else if (key.rect.width - key.rect.height).abs() > SHAPE_SLACK {
                 problems.add("A zoom area has to keep the frame's shape.");
             }

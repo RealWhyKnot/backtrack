@@ -1,6 +1,6 @@
 import type { Editor } from "./context.ts";
 import { cropLock, cursorFor, dragRect, hitRect, type Handle } from "./crop.ts";
-import type { Project, Rect } from "./model.ts";
+import { MAX_ZOOM, type Project, type Rect } from "./model.ts";
 import { textHit } from "./text.ts";
 import { keyAt, sortKeys } from "./zoom.ts";
 
@@ -72,7 +72,7 @@ export function moveStageDrag(ed: Editor, drag: DragState, pt: Pointer, dpr: num
     return;
   }
   if (drag.kind === "zoom") {
-    const box = dragRect(drag.start, drag.handle, dx, dy, 1);
+    const box = dragRect(drag.start, drag.handle, dx, dy, 1, 1 / MAX_ZOOM);
     const tol = ed.frame() / 2;
     const isNewKey = !drag.isKeyed;
     ed.edit(

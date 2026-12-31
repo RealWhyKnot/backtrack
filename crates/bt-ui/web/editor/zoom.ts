@@ -1,6 +1,8 @@
-import { elem, append, clear, button, icon, iconButton, select, slider, fmtTime, clamp, type Choice } from "../dom.ts";
+import { elem, clear, button, icon, select, slider, fmtTime, clamp, toast, type Choice } from "../dom.ts";
+import { markedSpan } from "./selection.ts";
+import { timeInput } from "./time-fields.ts";
 import type { EditorHost } from "./host.ts";
-import { zoomAt, keptSpans, isEase, FULL, EPS, type Ease, type Project, type Rect, type ZoomKey } from "./model.ts";
+import { zoomAt, keptSpans, isEase, FULL, EPS, MAX_ZOOM, type Ease, type Project, type Rect, type ZoomKey } from "./model.ts";
 
 export const EASES = [
   { value: "smooth", label: "Smooth" },
@@ -18,7 +20,7 @@ export function sortKeys(keys: ZoomKey[]): ZoomKey[] {
 }
 
 export function scaledRect(rect: Rect, level: number): Rect {
-  const size = clamp(1 / level, 0.05, 1);
+  const size = clamp(1 / level, 1 / MAX_ZOOM, 1);
   const cx = rect.x + rect.w / 2;
   const cy = rect.y + rect.h / 2;
   return {
@@ -29,7 +31,7 @@ export function scaledRect(rect: Rect, level: number): Rect {
   };
 }
 
-type Stop = readonly [position: number, level: number];
+type Stop = readonly [position: number, level: number, pan?: number];
 
 const MOVES: { name: string; stops: Stop[] }[] = [
   {
@@ -55,6 +57,28 @@ const MOVES: { name: string; stops: Stop[] }[] = [
       [1, 1],
     ],
   },
+  {
+    name: "Pan left",
+    stops: [
+      [0, 1.5, 1],
+      [1, 1.5, 0],
+    ],
+  },
+  {
+    name: "Pan right",
+    stops: [
+      [0, 1.5, 0],
+      [1, 1.5, 1],
+    ],
+  },
+  {
+    name: "Sweep",
+    stops: [
+      [0, 1.5, 0],
+      [0.5, 1.5, 1],
+      [1, 1.5, 0],
+    ],
+  },
 ];
 
 function moveDiagram(stops: readonly Stop[]): SVGSVGElement {
@@ -67,9 +91,9 @@ function moveDiagram(stops: readonly Stop[]): SVGSVGElement {
   let curve = "";
   let last = 0;
   let left = 0;
-  stops.forEach(([position, level], index) => {
+  stops.forEach(([position, level, pan], index) => {
     const posX = 6 + position * 68;
-    const posY = 34 - (level - 1) * 28;
+    const posY = 34 - (pan ?? level - 1) * 28;
     const third = (posX - left) / 3;
     curve += index ? ` C${left + third} ${last} ${posX - third} ${posY} ${posX} ${posY}` : `M${posX} ${posY}`;
     left = posX;
@@ -85,7 +109,8 @@ function moveDiagram(stops: readonly Stop[]): SVGSVGElement {
 }
 
 function movePicker(ed: EditorHost): HTMLElement | null {
-  const kept = keptSpans(ed.project);
+  const trim = markedSpan(ed) ?? ed.project.trim;
+  const kept = keptSpans({ ...ed.project, trim });
   const duration = kept.reduce((sum, span) => sum + span.end - span.start, 0);
   if (duration < ed.frame() * 2) return null;
   function at(fraction: number): number {
@@ -101,7 +126,11 @@ function movePicker(ed: EditorHost): HTMLElement | null {
   for (const { name, stops } of MOVES) {
     const apply = () => {
       if (ed.project.zoom.length) return;
-      const keys: ZoomKey[] = stops.map(([position, level]) => ({ t: at(position), ease: "smooth", rect: scaledRect(FULL, level) }));
+      const keys: ZoomKey[] = stops.map(([position, level, pan]) => {
+        const rect = scaledRect(FULL, level);
+        if (pan !== undefined) rect.x = (1 - rect.w) * pan;
+        return { t: at(position), ease: "smooth", rect };
+      });
       ed.pause();
       ed.edit(
         (project) => {
@@ -117,13 +146,7 @@ function movePicker(ed: EditorHost): HTMLElement | null {
       elem("button", { type: "button", "aria-label": name, disabled: duration < ed.frame() * stops.length, onclick: apply }, moveDiagram(stops), name)
     );
   }
-  return elem(
-    "section",
-    { class: "preset-section" },
-    elem("div", { class: "tool-heading" }, icon("diamond"), elem("h3", null, "Camera moves")),
-    buttons,
-    elem("p", { class: "help" }, "Adjust points on the timeline.")
-  );
+  return elem("section", { class: "preset-section" }, elem("div", { class: "tool-heading" }, icon("diamond"), elem("h3", null, "Camera moves")), buttons);
 }
 
 export function zoomPanel(ed: EditorHost): { root: HTMLDivElement; render: () => void; addAtPlayhead: () => void; selected: () => ZoomKey | null } {
@@ -168,15 +191,29 @@ export function zoomPanel(ed: EditorHost): { root: HTMLDivElement; render: () =>
     clear(root);
     const project = ed.project;
     const sel = selected();
-    append(root, [
+    root.append(
       elem(
         "div",
         { class: "panel-add" },
-        button("Add zoom point", { cls: "primary small", onclick: addAtPlayhead }, "plus"),
-        elem("span", { class: "help" }, "At the playhead")
-      ),
-      project.zoom.length ? elem("p", { class: "help" }, "Drag the box on the video to frame each point.") : null,
-    ]);
+        button("Add zoom point", { cls: "primary small", title: "Add a point at the playhead", onclick: addAtPlayhead }, "plus"),
+        project.zoom.length > 1
+          ? button("Reverse move", {
+              cls: "small",
+              title: "Reverse the framing at the existing points",
+              onclick: () => {
+                ed.edit((pr) => {
+                  const keys = pr.zoom;
+                  pr.zoom = keys.map((key, index) => ({
+                    t: key.t,
+                    rect: keys.at(-1 - index)?.rect ?? key.rect,
+                    ease: keys[keys.length - 2 - index]?.ease ?? key.ease,
+                  }));
+                });
+              },
+            })
+          : null
+      )
+    );
     if (!project.zoom.length) {
       const picker = movePicker(ed);
       if (picker) root.append(picker);
@@ -216,7 +253,7 @@ export function zoomPanel(ed: EditorHost): { root: HTMLDivElement; render: () =>
     const level = Math.round(100 / sel.rect.w);
     const zoomSlider = slider("Zoom", level, {
       min: 100,
-      max: 500,
+      max: MAX_ZOOM * 100,
       step: 5,
       fmt: (value) => `${value} %`,
       onInput: (value) => {
@@ -241,11 +278,36 @@ export function zoomPanel(ed: EditorHost): { root: HTMLDivElement; render: () =>
       { "aria-label": "Move to the next point" }
     );
     const isLast = project.zoom[project.zoom.length - 1] === sel;
+    const place = (time: number, mode: "move" | "copy") => {
+      const at = clamp(time, 0, ed.duration);
+      if (keyAt(ed.project, at, ed.frame() / 2)) {
+        toast("There's already a point here.");
+        render();
+        return;
+      }
+      ed.edit(
+        (pr) => {
+          if (mode === "copy") pr.zoom.push({ ...sel, t: at, rect: { ...sel.rect } });
+          else sel.t = at;
+          sortKeys(pr.zoom);
+        },
+        null,
+        { panel: false }
+      );
+      ed.seek(at);
+      ed.select({ kind: "zoom", t: at });
+    };
     root.append(
       elem(
         "div",
         { class: "stack panel-detail" },
         zoomSlider,
+        elem(
+          "label",
+          { class: "zoom-time" },
+          "Point time",
+          timeInput("Point time", sel.t, (time) => place(time, "move"))
+        ),
         isLast ? null : elem("div", { class: "prop" }, elem("label", null, "Move to the next point"), easeSelect),
         elem(
           "div",
@@ -253,15 +315,9 @@ export function zoomPanel(ed: EditorHost): { root: HTMLDivElement; render: () =>
           button("Move here", {
             cls: "small",
             title: "Move this point to the playhead",
-            onclick: () => {
-              const time = ed.time();
-              if (keyAt(ed.project, time, ed.frame() / 2)) return;
-              change(sel, (key) => {
-                key.t = time;
-              });
-              ed.select({ kind: "zoom", t: time });
-            },
+            onclick: () => place(ed.time(), "move"),
           }),
+          button("Copy point here", { cls: "small", title: "Copy this framing to the playhead", onclick: () => place(ed.time(), "copy") }),
           button("Full frame", {
             cls: "small",
             onclick: () =>
@@ -269,15 +325,19 @@ export function zoomPanel(ed: EditorHost): { root: HTMLDivElement; render: () =>
                 key.rect = { x: 0, y: 0, w: 1, h: 1 };
               }),
           }),
-          iconButton("trash", "Delete point", {
-            cls: "small danger",
-            onclick: () => {
-              ed.edit((pr) => {
-                pr.zoom = pr.zoom.filter((key) => Math.abs(key.t - sel.t) >= EPS);
-              });
-              ed.select(null);
+          button(
+            "Delete point",
+            {
+              cls: "small danger",
+              onclick: () => {
+                ed.edit((pr) => {
+                  pr.zoom = pr.zoom.filter((key) => Math.abs(key.t - sel.t) >= EPS);
+                });
+                ed.select(null);
+              },
             },
-          })
+            "trash"
+          )
         )
       )
     );

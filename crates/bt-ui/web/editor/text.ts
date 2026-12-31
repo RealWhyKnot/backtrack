@@ -1,5 +1,7 @@
+import { nextLayerId, newLayerSpan, layerActions } from "./layer-tools.ts";
+import { timeInput, timeField } from "./time-fields.ts";
 import { api } from "../api.ts";
-import { elem, clear, button, icon, iconButton, seg, check, slider, fmtTime, clamp, type Slider } from "../dom.ts";
+import { elem, clear, button, icon, seg, check, slider, fmtTime, clamp, type Slider } from "../dom.ts";
 import { isFontsResponse } from "../shapes.ts";
 import type { EditorHost, Selection } from "./host.ts";
 import { defaultText, textAlpha, type Align, type Project, type Rect, type Size, type TextLayer } from "./model.ts";
@@ -294,11 +296,8 @@ export function textPanel(ed: EditorHost): { root: HTMLDivElement; render: () =>
     const time = ed.time();
     const project = ed.project;
     if (ownTexts(project).length >= LAYERS_MAX) return;
-    let count = project.texts.length + 1;
-    while (project.texts.some((layer) => layer.id === `text-${count}`)) count++;
-    const start = Math.max(project.trim.start, Math.min(time, project.trim.end - 3));
-    const end = Math.min(project.trim.end, start + 3);
-    const layer = { ...defaultText(), id: `text-${count}`, text: "Your text", ...style, start, end, fade_in: 0 };
+    const { start, end } = newLayerSpan(ed, 3);
+    const layer = { ...defaultText(), id: nextLayerId(project, "text"), text: "Your text", ...style, start, end, fade_in: 0 };
     ed.pause();
     if (time < start || time >= end) ed.seek(start);
     ed.edit((pr) => pr.texts.push(layer), null, { panel: false });
@@ -432,38 +431,17 @@ export function textPanel(ed: EditorHost): { root: HTMLDivElement; render: () =>
       }, "ocolor")
     );
 
-    const timeField = (label: string, which: "start" | "end"): HTMLDivElement => {
-      const input = elem("input", { type: "text", value: fmtTime(layer[which]), "aria-label": label, inputmode: "decimal" });
-      input.addEventListener("change", () => {
-        const value = ed.parseTime(input.value);
-        if (!Number.isFinite(value)) {
-          input.value = fmtTime(layer[which]);
-          return;
-        }
-        change(
-          (layer) => {
-            if (which === "start") layer.start = clamp(value, 0, layer.end - 0.1);
-            else layer.end = clamp(value, layer.start + 0.1, ed.duration);
-          },
-          undefined,
-          true
-        );
-      });
-      const here = iconButton(which === "start" ? "markIn" : "markOut", `Set ${label.toLowerCase()} to the playhead`, {
-        cls: "small",
-        onclick: () => {
-          const time = ed.time();
-          change(
-            (layer) => {
-              if (which === "start") layer.start = clamp(time, 0, layer.end - 0.1);
-              else layer.end = clamp(time, layer.start + 0.1, ed.duration);
-            },
-            undefined,
-            true
-          );
-        },
-      });
-      return elem("div", { class: "prop" }, elem("label", null, label), elem("div", { class: "row" }, input, here));
+    const timing = (which: "start" | "end") => {
+      const label = which === "start" ? "Start" : "End";
+      const apply = (value: number) =>
+        ed.edit((project) => {
+          const selected = project.texts.find((item) => item.id === id);
+          if (!selected) return;
+          const span = Math.min(0.1, selected.end - selected.start);
+          if (which === "start") selected.start = clamp(value, 0, selected.end - span);
+          else selected.end = clamp(value, selected.start + span, ed.duration);
+        });
+      return timeField(label, timeInput(label, layer[which], apply), `Set ${which} to the playhead`, () => apply(ed.time()));
     };
 
     return elem(
@@ -531,7 +509,7 @@ export function textPanel(ed: EditorHost): { root: HTMLDivElement; render: () =>
         ),
         elem("div", { class: "prop" }, elem("label", null, "Outline color"), outlineColor)
       ),
-      elem("div", { class: "pair" }, timeField("Start", "start"), timeField("End", "end")),
+      elem("div", { class: "pair" }, timing("start"), timing("end")),
       elem(
         "div",
         { class: "pair" },
@@ -560,23 +538,7 @@ export function textPanel(ed: EditorHost): { root: HTMLDivElement; render: () =>
           "fout"
         )
       ),
-      elem(
-        "div",
-        null,
-        button(
-          "Delete text",
-          {
-            cls: "small danger",
-            onclick: () => {
-              ed.edit((project) => {
-                project.texts = project.texts.filter((layer) => layer.id !== id);
-              });
-              ed.select(null);
-            },
-          },
-          "trash"
-        )
-      )
+      layerActions(ed, layer, ownTexts(ed.project).length < LAYERS_MAX)
     );
   }
 

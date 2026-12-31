@@ -7,6 +7,7 @@ import { trackName } from "./audio-mix.ts";
 import { wasCancelled, warn } from "./errors.ts";
 import type { EditorHost } from "./host.ts";
 import { defaultText, toOutputTime, type Project, type TextLayer } from "./model.ts";
+import { newLayerSpan, nextLayerId } from "./layer-tools.ts";
 
 export const SUBTITLE_MAX = 300;
 export const LINE_MAX = 200;
@@ -69,7 +70,7 @@ export function subtitlesPanel(ed: EditorHost): { root: HTMLDivElement; render: 
 
   async function load(): Promise<void> {
     try {
-      const got = await api.get("/api/subtitles", isStatusResponse);
+      const got = await api.get("/api/subtitles", isStatusResponse, { signal: AbortSignal.any([watching.signal, AbortSignal.timeout(120_000)]) });
       if (!isAlive()) return;
       status = got;
       loadError = null;
@@ -79,6 +80,7 @@ export function subtitlesPanel(ed: EditorHost): { root: HTMLDivElement; render: 
       const made = job ? undefined : status.made.findLast((match) => samePath(match.path, ed.project.source));
       if (made) await take(made.job);
     } catch (err) {
+      if (!isAlive()) return;
       loadError = messageOf(err);
     }
     render();
@@ -249,6 +251,7 @@ export function subtitlesPanel(ed: EditorHost): { root: HTMLDivElement; render: 
       type: "text",
       value: layer.text,
       maxlength: String(LINE_MAX),
+      placeholder: "Subtitle",
       "aria-label": `Subtitle at ${fmtTime(layer.start, 1)}`,
       spellcheck: "true",
     });
@@ -274,20 +277,26 @@ export function subtitlesPanel(ed: EditorHost): { root: HTMLDivElement; render: 
           pr.texts = pr.texts.filter((label) => label.id !== layer.id);
         }),
     });
-    return elem("div", { class: "sub-line", "data-id": layer.id }, elem("span", { class: "when" }, fmtTime(layer.start, 1)), input, remove);
+    const time = button(fmtTime(layer.start, 1), {
+      cls: "when quiet small",
+      title: "Edit subtitle timing and style",
+      "aria-label": `Edit subtitle at ${fmtTime(layer.start)}`,
+      onclick: () => {
+        ed.pause();
+        ed.seek(layer.start);
+        ed.select({ kind: "text", id: layer.id });
+      },
+    });
+    return elem("div", { class: "sub-line", "data-id": layer.id }, time, input, remove);
   }
 
-  function render(): void {
-    clear(root);
-    bar = null;
-    const project = ed.project;
-    root.append(elem("p", { class: "help" }, "Speech recognition runs on this PC."));
+  function speechControls(project: Project): void {
     if (loadError) {
       root.append(elem("p", { class: "help bad" }, loadError), button("Try again", { cls: "small", onclick: () => void load().catch(warn) }));
       return;
     }
     if (!status) {
-      root.append(elem("p", { class: "help" }, "Checking your PC..."));
+      root.append(elem("p", { class: "help" }, "Checking your PC…"));
       return;
     }
     const settings = status;
@@ -314,7 +323,7 @@ export function subtitlesPanel(ed: EditorHost): { root: HTMLDivElement; render: 
     );
     const clip = chosen();
     const tracks = listening();
-    if (job) root.append(progress(job.kind === "make" ? "Making subtitles..." : "Downloading the speech model..."));
+    if (job) root.append(progress(job.kind === "make" ? "Making subtitles…" : "Downloading the speech model…"));
     else if (isStarting) root.append(elem("p", { class: "help", role: "status" }, "Starting…"));
     else if (clip && clip.bytes > 0) {
       root.append(button(`Download (${fmtBytes(clip.bytes)})`, { cls: "primary", onclick: () => void start("download").catch(warn) }));
@@ -333,9 +342,68 @@ export function subtitlesPanel(ed: EditorHost): { root: HTMLDivElement; render: 
         elem("p", { class: "help" }, `Uses ${names.join(" and ")} from Audio.`)
       );
     }
+  }
+
+  function addLine(): void {
+    if (isBusy()) return;
+    ed.pause();
+    const { start, end } = newLayerSpan(ed, 2);
+    const captions = ed.project.texts.filter((layer) => layer.subtitle);
+    const existing = captions.find((line) => line.start <= start && start < line.end);
+    const id = existing?.id ?? nextLayerId(ed.project, "sub");
+    if (!existing) {
+      if (captions.length >= SUBTITLE_MAX) return;
+      const limit = captions.reduce((until, line) => (line.start > start ? Math.min(line.start, until) : until), end);
+      ed.edit((project) => project.texts.push(subtitleLayer(id, start, limit, "")));
+    }
+    const input = root.querySelector<HTMLInputElement>(`.sub-line[data-id="${CSS.escape(id)}"] input`);
+    input?.focus();
+    input?.select();
+  }
+
+  function shiftControls(lines: readonly TextLayer[]): HTMLElement {
+    const input = elem("input", {
+      type: "number",
+      step: "0.1",
+      value: "0",
+      inputmode: "decimal",
+      "aria-label": "Subtitle offset in seconds",
+      title: "Use a negative offset to move subtitles earlier",
+    });
+    const shift = () => {
+      const offset = Number(input.value);
+      if (!Number.isFinite(offset) || offset === 0) {
+        toast("Enter a positive or negative offset in seconds.");
+        return;
+      }
+      if (lines.some((line) => line.start + offset < -1e-6 || line.end + offset > ed.duration + 1e-6)) {
+        toast("That would move a subtitle outside the video.");
+        return;
+      }
+      ed.edit((project) => {
+        for (const line of project.texts) {
+          if (!line.subtitle) continue;
+          line.start = Math.max(0, line.start + offset);
+          line.end = Math.min(ed.duration, line.end + offset);
+        }
+      });
+    };
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") shift();
+    });
+    return elem("div", { class: "sub-offset" }, elem("label", null, "Offset", input, "s"), button("Shift all", { cls: "small", onclick: shift }));
+  }
+
+  function render(): void {
+    clear(root);
+    bar = null;
+    const project = ed.project;
+    speechControls(project);
     const subs = project.texts.filter((layer) => layer.subtitle).sort((first, layer) => first.start - layer.start);
+    root.append(button("Add subtitle", { cls: "small", onclick: addLine, disabled: isBusy() || subs.length >= SUBTITLE_MAX }, "plus"));
     if (!subs.length) return;
     root.append(
+      shiftControls(subs),
       elem("div", { class: "sub-list", role: "list", "aria-label": "Subtitles" }, ...subs.map(lineEditor)),
       elem(
         "div",

@@ -209,12 +209,6 @@
   border-color: transparent;
 }
 
-.marker-row input:hover,
-.marker-row input:focus-visible {
-  border-color: var(--line-2);
-  background: var(--input);
-}
-
 .cut-selection {
   color: var(--ice);
   background: var(--accent-bg);
@@ -246,6 +240,27 @@
 
 .crop-tools .prop {
   gap: 12px;
+}
+
+.crop-dimensions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+
+.crop-dimensions label {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 4px;
+  align-items: center;
+  color: var(--dim);
+  font-size: 0.75rem;
+}
+
+.crop-dimensions input {
+  width: 100%;
+  padding-inline: 6px;
+  font-variant-numeric: tabular-nums;
 }
 
 .crop-tools .seg {
@@ -298,11 +313,9 @@
 .track {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--raise);
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
 }
 
 .track .head {
@@ -341,4 +354,37 @@
   max-height: clamp(160px, 40vh, 420px);
   overflow: hidden auto;
   flex-shrink: 0;
+}
+
+.layer-actions,
+.zoom-time,
+.sub-offset,
+.sub-offset label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.layer-actions {
+  flex-wrap: wrap;
+}
+
+.sub-offset,
+.zoom-time {
+  justify-content: space-between;
+  color: var(--dim);
+}
+
+.sub-offset input {
+  width: 96px;
+}
+
+.zoom-time input {
+  width: 136px;
+}
+
+.marker-row input:hover,
+.marker-row input:focus-visible {
+  border-color: var(--line-2);
+  background: var(--input);
 }
